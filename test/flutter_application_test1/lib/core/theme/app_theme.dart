@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 
@@ -8,8 +9,9 @@ class AppTheme {
       brightness: Brightness.dark,
       scaffoldBackgroundColor: AppColors.kBg,
       colorScheme: const ColorScheme.dark(
-        primary: AppColors.kAccent,
+        primary: AppColors.kAccentBright,
         onPrimary: AppColors.kBg,
+        error: AppColors.kDanger,
         surface: AppColors.kBg,
         onSurface: AppColors.kText,
         surfaceContainerHigh: AppColors.kSurfaceElevated,
@@ -32,19 +34,28 @@ class AppTheme {
         elevation: 0,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
+      highlightColor: Colors.white10,
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: AppColors.kAccentBright,
+        selectionColor: Color(0x55FFFFFF),
+        selectionHandleColor: AppColors.kAccentBright,
+      ),
       popupMenuTheme: PopupMenuThemeData(
-        color: AppColors.kSurfaceElevated,
-        elevation: 0,
+        color: AppColors.kCard,
+        elevation: 8,
+        shadowColor: Colors.black,
+        surfaceTintColor: Colors.transparent,
+        textStyle: const TextStyle(color: AppColors.kText, fontSize: 16),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(24),
           side: const BorderSide(color: AppColors.kBorder, width: 1),
         ),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: AppColors.kSurfaceElevated,
+        backgroundColor: AppColors.kCard,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
         ),
       ),
       dialogTheme: DialogThemeData(
@@ -56,11 +67,11 @@ class AppTheme {
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.kSurfaceElevated,
+        backgroundColor: AppColors.kCard,
         contentTextStyle: const TextStyle(color: AppColors.kText),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(18),
           side: const BorderSide(color: AppColors.kBorder, width: 1),
         ),
       ),

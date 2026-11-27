@@ -29,9 +29,12 @@ SpotNote — мобильное приложение на Flutter для Android
 | Снимок всего кода для веб-чатов | `docs/promts/project_context.md`, `ALL_DOCS_CONTEXT.md` (могут быть устаревшими: настоящий код лежит в `lib/`) |
 
 ## Технические правила
+- Версия: **Flutter 3.47.5 (stable), Dart 3.13.4**. Пиши код под неё: например, `CupertinoPageTransitionsBuilder` здесь недоступен.
 - Состояние: один `AppState extends ChangeNotifier` + `ListenableBuilder`. Без Riverpod/Bloc, пока об этом не договорились.
-- Сохранение: `shared_preferences` + JSON (`toJson`/`fromJson` в моделях).
-- UI: тёмная тема Graphite & Stone. Цвета берутся только из `AppColors`, тени не используются, у карточек рамка 1px, диалоги делаются через `showModalBottomSheet`. Полная палитра есть в мастер-плане, раздел 3.
+- Сохранение: каждый список хранится отдельным файлом `<папка приложения>/SpotNote/lists/<id>.json` (`lib/services/storage_service.dart`). `shared_preferences` используется только для настроек.
+- NFC: на метку пишется только ссылка `spotnote://list/<id>` + Android Application Record. Чтение и запись метки сделаны на Kotlin в `MainActivity.kt` (platform channel `spotnote/nfc`), Dart-обёртка лежит в `lib/services/nfc_service.dart`. Пакеты nfc_manager не используем.
+- Проверка без NFC (эмулятор): `adb shell am start -a android.intent.action.VIEW -d spotnote://list/a101`.
+- UI: дизайн-система «Young honey» (макеты в Paper, файл «Young honey»). Монохромный тёмный интерфейс в стиле iOS: крупный заголовок экрана, круглые кнопки в шапке (`CircleButton`), карточки с радиусом 22 (`SpotCard`), иконки в кругах (`IconCircle`), белые кнопки-пилюли для главного действия, шторки с шапкой «Отмена · Заголовок · Готово» (`SheetHeader`), меню по долгому нажатию (`showSpotMenu`), поиск-пилюля внизу. Цвет используется только по смыслу: зелёный для NFC и успеха, красный для удаления. Цвета берутся только из `AppColors`, готовые виджеты лежат в `lib/widgets/app_widgets.dart`, свои не изобретать. Палитра в мастер-плане (раздел 3) устарела.
 - Перед сдачей работы выполнить `flutter analyze` без ошибок.
 - Не переписывать файлы, которые относятся к зоне ответственности другого агента (см. мастер-план, раздел 2).
 - Пустые файлы-заглушки (`login_screen.dart`, `api_service.dart` и т.п.) — это места под будущий код, не удаляй их без спроса.

@@ -15,7 +15,7 @@ class AppStrings {
 
   // Главный экран
   static String get searchHint =>
-      isEn ? 'Search by title or spot:// address...' : 'Поиск по названию или spot:// адресу...';
+      isEn ? 'Search by title or tag link...' : 'Поиск по названию или ссылке на метку...';
   static String get emptyLists => isEn
       ? 'No spots yet. Create your first list or scan an NFC tag.'
       : 'Списков пока нет. Создайте первый или считайте NFC-метку.';

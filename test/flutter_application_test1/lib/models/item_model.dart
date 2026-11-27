@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 /// 3 основные категории по ТЗ (Share вынесен в отдельную функцию экспорта/импорта)
 enum SpotCategory { todo, note, wifi }
@@ -40,6 +41,10 @@ class ItemList {
   String? nfcTagLabel; // Например: "Метка у входной двери" или "Брелок коворкинга"
   String? wifiSsid;
   String? wifiPassword;
+
+  /// Ключ иконки списка (см. kListIcons в app_widgets.dart).
+  /// null — иконка по категории.
+  String? icon;
   DateTime createdAt;
 
   ItemList(
@@ -52,16 +57,23 @@ class ItemList {
     this.nfcTagLabel,
     this.wifiSsid,
     this.wifiPassword,
+    this.icon,
     DateTime? createdAt,
   })  : id = id ?? _generateShortId(),
         category = category ?? (isTodoLegacy ? SpotCategory.todo : SpotCategory.note),
         items = items ?? [],
         createdAt = createdAt ?? DateTime.now();
 
-  static String _generateShortId() {
-    final millis = DateTime.now().millisecondsSinceEpoch % 100000;
-    return millis.toRadixString(16).padLeft(4, '0');
+  static final Random _random = Random.secure();
+
+  /// Короткий случайный ID (6 hex-символов, ~16 млн вариантов).
+  /// Он же имя файла списка и часть ссылки на NFC-метке.
+  static String generateId() {
+    const chars = '0123456789abcdef';
+    return List.generate(6, (_) => chars[_random.nextInt(chars.length)]).join();
   }
+
+  static String _generateShortId() => generateId();
 
   /// Обратная совместимость со старыми экранами
   bool get isTodo => category == SpotCategory.todo;
@@ -69,8 +81,32 @@ class ItemList {
     category = value ? SpotCategory.todo : SpotCategory.note;
   }
 
-  /// Уникальный локальный адрес списка, который записывается на NFC-метку
-  String get spotAddress => 'spot://${category.name}/$id';
+  /// Схема ссылок SpotNote. Совпадает с intent-filter в AndroidManifest.xml.
+  static const String linkScheme = 'spotnote';
+  static const String linkHost = 'list';
+
+  /// Ссылка на список, которая записывается на NFC-метку.
+  /// Зависит только от id, поэтому переименование или смена категории
+  /// не ломает уже записанные метки.
+  String get spotAddress => '$linkScheme://$linkHost/$id';
+
+  /// Достаёт id списка из ссылки с метки.
+  /// Понимает `spotnote://list/<id>`, старый формат `spot://<категория>/<id>`
+  /// и просто `<id>`. Возвращает null, если это не ссылка SpotNote.
+  static String? idFromLink(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return null;
+    final uri = Uri.tryParse(text);
+    if (uri == null) return null;
+    if (uri.hasScheme) {
+      final scheme = uri.scheme.toLowerCase();
+      if (scheme == linkScheme && uri.host.toLowerCase() != linkHost) return null;
+      if (scheme != linkScheme && scheme != 'spot') return null;
+    }
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (segments.isEmpty) return null;
+    return segments.last.toLowerCase();
+  }
 
   /// Прогресс выполнения для To-Do списков (от 0.0 до 1.0)
   double get progress {
@@ -113,6 +149,7 @@ class ItemList {
         'nfcTagLabel': nfcTagLabel,
         'wifiSsid': wifiSsid,
         'wifiPassword': wifiPassword,
+        'icon': icon,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -136,6 +173,7 @@ class ItemList {
       nfcTagLabel: json['nfcTagLabel'] as String?,
       wifiSsid: json['wifiSsid'] as String?,
       wifiPassword: json['wifiPassword'] as String?,
+      icon: json['icon'] as String?,
       createdAt: json['createdAt'] != null
           ? DateTime.tryParse(json['createdAt'] as String)
           : null,

@@ -1,8 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- NFC: чтение и запись меток SpotNote. required=false — приложение
+         ставится и на телефоны без NFC (там работает симуляция). -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+
     <application
-        android:label="flutter_application_test1"
+        android:label="SpotNote"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/launcher_icon">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -23,6 +28,20 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- Телефон приложили к метке SpotNote, когда приложение закрыто -->
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="spotnote" android:host="list"/>
+            </intent-filter>
+            <!-- Та же ссылка spotnote://list/<id> из других приложений или adb
+                 (удобно для проверки на эмуляторе без NFC) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="spotnote" android:host="list"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

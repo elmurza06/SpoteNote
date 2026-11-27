@@ -1,17 +1,25 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/app_strings.dart';
 import '../models/item_model.dart';
+import '../services/storage_service.dart';
 
+/// Состояние приложения. Данные живут в файлах на устройстве
+/// (StorageService: один список = один файл), здесь — их копия в памяти для UI.
 class AppState extends ChangeNotifier {
-  static const String _storageKey = 'spotnote_lists_v1';
   static const String _langKey = 'spotnote_lang_en';
+  static const String _seededKey = 'spotnote_seeded_v2';
+  static const String _onboardingKey = 'spotnote_onboarding_done';
+
+  final StorageService _storage = StorageService.instance;
 
   final List<ItemList> lists = [];
   SpotCategory? selectedCategory; // null = Все категории
   String searchQuery = '';
   bool isInitialized = false;
+
+  /// Онбординг показывается только при первом запуске.
+  bool onboardingDone = false;
 
   /// Геттер текущего языка для UI-хелпера tr(ru, en)
   bool get isRu => !AppStrings.isEn;
@@ -21,28 +29,37 @@ class AppState extends ChangeNotifier {
     if (isInitialized) return;
     final prefs = await SharedPreferences.getInstance();
     AppStrings.isEn = prefs.getBool(_langKey) ?? false;
+    onboardingDone = prefs.getBool(_onboardingKey) ?? false;
 
-    final rawJson = prefs.getString(_storageKey);
-    if (rawJson != null && rawJson.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(rawJson) as List<dynamic>;
-        lists.clear();
-        lists.addAll(
-          decoded.map((e) => ItemList.fromJson(e as Map<String, dynamic>)),
-        );
-      } catch (_) {
-        _seedDemoData();
+    lists
+      ..clear()
+      ..addAll(await _storage.loadAll());
+
+    if (lists.isEmpty) {
+      // Перенос данных из старой версии (всё хранилось в shared_preferences).
+      final legacy = await _storage.takeLegacyLists();
+      if (legacy != null && legacy.isNotEmpty) {
+        lists.addAll(legacy);
+        await prefs.setBool(_seededKey, true);
       }
-    } else {
+    }
+
+    // Пример показываем только при самом первом запуске:
+    // если пользователь удалил все списки, они не должны появиться снова.
+    if (lists.isEmpty && !(prefs.getBool(_seededKey) ?? false)) {
       _seedDemoData();
-      await _saveToStorage();
+      for (final l in lists) {
+        await _storage.save(l);
+      }
+      await prefs.setBool(_seededKey, true);
     }
 
     isInitialized = true;
     notifyListeners();
   }
 
-  /// Предзаполненные списки для красивого Live Demo перед жюри
+  /// Пример для первого запуска. Метки не привязаны —
+  /// тестер сам записывает реальную метку через «Записать на NFC».
   void _seedDemoData() {
     lists.clear();
     lists.addAll([
@@ -51,49 +68,34 @@ class AppState extends ChangeNotifier {
         true,
         id: 'a101',
         category: SpotCategory.todo,
-        isNfcLinked: true,
-        nfcTagLabel: 'NTAG215 · DOOR01',
+        icon: 'door',
         items: [
-          Item('Взять пропуск студента и ключи', true, done: true),
-          Item('Зарядка от ноутбука + переходник', true, done: true),
-          Item('Выключить утюг и свет', true, done: false),
-          Item('Проверить NFC-брелок в рюкзаке', true, done: false),
+          Item('Взять пропуск студента и ключи', true),
+          Item('Зарядка от ноутбука + переходник', true),
+          Item('Выключить утюг и свет', true),
         ],
       ),
       ItemList(
-        'ololo / Coworking Wi-Fi',
+        'Wi-Fi дома / Home Wi-Fi',
         false,
         id: 'w204',
         category: SpotCategory.wifi,
-        isNfcLinked: true,
-        nfcTagLabel: 'NTAG215 · DESK04',
-        wifiSsid: 'ololo_Resident_5G',
-        wifiPassword: 'SpotNote2026!',
+        icon: 'router',
+        wifiSsid: 'MyHome_5G',
+        wifiPassword: 'password123',
         items: [
-          Item('Гостевой доступ для команды на хакатон', false),
-          Item('Переговорка на 3 этаже — бронь до 18:00', false),
-        ],
-      ),
-      ItemList(
-        'Midterm Demo Day Checklist',
-        true,
-        id: 'd309',
-        category: SpotCategory.todo,
-        isNfcLinked: false,
-        items: [
-          Item('Показать проблему и целевую аудиторию (30 сек)', true, done: true),
-          Item('Live Demo: создание списка и привязка NFC (3 мин)', true, done: false),
-          Item('Показать функцию Share List по коду', true, done: false),
-          Item('Ответить на вопросы жюри (Q&A)', true, done: false),
+          Item('Приложите телефон к метке у роутера — гости увидят пароль', false),
         ],
       ),
     ]);
   }
 
-  Future<void> _saveToStorage() async {
-    final prefs = await SharedPreferences.getInstance();
-    final encoded = jsonEncode(lists.map((e) => e.toJson()).toList());
-    await prefs.setString(_storageKey, encoded);
+  // ── Сохранение ────────────────────────────────────────────────────────────
+
+  /// Сохраняет список в его файл и обновляет UI.
+  void _commit(ItemList list) {
+    _storage.save(list);
+    notifyListeners();
   }
 
   ItemList? _resolveList(Object target) {
@@ -104,6 +106,29 @@ class AppState extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  ItemList? _listOfItem(Item item) {
+    for (final l in lists) {
+      if (l.items.contains(item)) return l;
+    }
+    return null;
+  }
+
+  /// Новый ID, которого точно нет среди существующих списков.
+  String _uniqueId() {
+    while (true) {
+      final id = ItemList.generateId();
+      if (!lists.any((l) => l.id == id)) return id;
+    }
+  }
+
+  /// Пользователь прошёл (или пропустил) онбординг — больше не показываем.
+  Future<void> completeOnboarding() async {
+    onboardingDone = true;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_onboardingKey, true);
   }
 
   /// Переключение языка RU <-> EN
@@ -139,14 +164,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Поиск списка по его локальному NFC-адресу (spot://...)
+  /// Поиск списка по ссылке с NFC-метки (`spotnote://list/<id>`, старый `spot://…` или id).
   ItemList? findBySpotAddress(String address) {
-    final clean = address.trim().toLowerCase();
+    final id = ItemList.idFromLink(address);
+    if (id == null) return null;
     for (final list in lists) {
-      if (list.spotAddress.toLowerCase() == clean ||
-          list.id.toLowerCase() == clean) {
-        return list;
-      }
+      if (list.id.toLowerCase() == id) return list;
     }
     return null;
   }
@@ -161,6 +184,7 @@ class AppState extends ChangeNotifier {
     SpotCategory? category,
     String? wifiSsid,
     String? wifiPassword,
+    String? icon,
   }) {
     final SpotCategory resolvedCat;
     if (category != null) {
@@ -173,18 +197,17 @@ class AppState extends ChangeNotifier {
       resolvedCat = SpotCategory.todo;
     }
 
-    lists.insert(
-      0,
-      ItemList(
-        name,
-        resolvedCat == SpotCategory.todo,
-        category: resolvedCat,
-        wifiSsid: wifiSsid,
-        wifiPassword: wifiPassword,
-      ),
+    final list = ItemList(
+      name,
+      resolvedCat == SpotCategory.todo,
+      id: _uniqueId(),
+      category: resolvedCat,
+      wifiSsid: wifiSsid,
+      wifiPassword: wifiPassword,
+      icon: icon,
     );
-    _saveToStorage();
-    notifyListeners();
+    lists.insert(0, list);
+    _commit(list);
   }
 
   void renameList(
@@ -193,6 +216,7 @@ class AppState extends ChangeNotifier {
     SpotCategory? category,
     String? wifiSsid,
     String? wifiPassword,
+    String? icon,
   }) {
     final list = _resolveList(listOrId);
     if (list == null) return;
@@ -200,8 +224,8 @@ class AppState extends ChangeNotifier {
     if (category != null) list.category = category;
     if (wifiSsid != null) list.wifiSsid = wifiSsid;
     if (wifiPassword != null) list.wifiPassword = wifiPassword;
-    _saveToStorage();
-    notifyListeners();
+    if (icon != null) list.icon = icon;
+    _commit(list);
   }
 
   void updateWifiCredentials(
@@ -213,45 +237,48 @@ class AppState extends ChangeNotifier {
     if (list == null) return;
     list.wifiSsid = ssid;
     list.wifiPassword = password;
-    _saveToStorage();
-    notifyListeners();
+    _commit(list);
   }
 
   void deleteList(Object listOrId) {
     final list = _resolveList(listOrId);
     if (list == null) return;
     lists.remove(list);
-    _saveToStorage();
+    _storage.delete(list.id);
     notifyListeners();
   }
 
-  /// Привязка/отвязка списка к NFC-метке
+  /// Метка записана: запоминаем, что список к ней привязан.
   void bindNfcTag(Object listOrId, [String? tagLabel]) {
     final list = _resolveList(listOrId);
     if (list == null) return;
     list.isNfcLinked = true;
-    list.nfcTagLabel =
-        (tagLabel != null && tagLabel.isNotEmpty) ? tagLabel : 'NTAG215 · ${list.id.toUpperCase()}';
-    _saveToStorage();
-    notifyListeners();
+    list.nfcTagLabel = (tagLabel != null && tagLabel.isNotEmpty)
+        ? tagLabel
+        : 'NFC · ${list.id.toUpperCase()}';
+    _commit(list);
   }
 
+  /// Отвязка только в приложении: ссылка на самой метке остаётся,
+  /// но, пока список существует, она продолжит его открывать.
   void unbindNfcTag(Object listOrId) {
     final list = _resolveList(listOrId);
     if (list == null) return;
     list.isNfcLinked = false;
     list.nfcTagLabel = null;
-    _saveToStorage();
-    notifyListeners();
+    _commit(list);
   }
 
   /// Импорт общего списка (функция Share List)
   bool importSharedList(String shareCode) {
     final imported = ItemList.importFromShareCode(shareCode);
     if (imported == null) return false;
+    imported.id = _uniqueId();
+    // Метка принадлежит другому человеку — у нас список не привязан.
+    imported.isNfcLinked = false;
+    imported.nfcTagLabel = null;
     lists.insert(0, imported);
-    _saveToStorage();
-    notifyListeners();
+    _commit(imported);
     return true;
   }
 
@@ -260,14 +287,14 @@ class AppState extends ChangeNotifier {
     if (list == null) return;
     final isTodo = isTodoOverride ?? (list.category == SpotCategory.todo);
     list.items.add(Item(text, isTodo));
-    _saveToStorage();
-    notifyListeners();
+    _commit(list);
   }
 
   void editItem(Object listOrItem, Object itemIdOrText, [String? maybeText]) {
     if (listOrItem is Item && itemIdOrText is String) {
       listOrItem.text = itemIdOrText;
-      _saveToStorage();
+      final parent = _listOfItem(listOrItem);
+      if (parent != null) _storage.save(parent);
       notifyListeners();
       return;
     }
@@ -279,8 +306,7 @@ class AppState extends ChangeNotifier {
         break;
       }
     }
-    _saveToStorage();
-    notifyListeners();
+    _commit(list);
   }
 
   void deleteItem(Object listOrId, Object itemOrId) {
@@ -291,14 +317,14 @@ class AppState extends ChangeNotifier {
     } else if (itemOrId is String) {
       list.items.removeWhere((e) => e.id == itemOrId);
     }
-    _saveToStorage();
-    notifyListeners();
+    _commit(list);
   }
 
   void toggleItem(Object listOrItem, [String? itemId]) {
     if (listOrItem is Item) {
       listOrItem.done = !listOrItem.done;
-      _saveToStorage();
+      final parent = _listOfItem(listOrItem);
+      if (parent != null) _storage.save(parent);
       notifyListeners();
       return;
     }
@@ -310,8 +336,7 @@ class AppState extends ChangeNotifier {
         break;
       }
     }
-    _saveToStorage();
-    notifyListeners();
+    _commit(list);
   }
 }
 

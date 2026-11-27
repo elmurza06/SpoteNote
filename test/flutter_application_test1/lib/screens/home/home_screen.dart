@@ -1,14 +1,35 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../models/item_model.dart';
 import '../../providers/app_state.dart';
+import '../../services/nfc_service.dart';
 import '../../widgets/app_widgets.dart';
 import '../list_detail/list_screen.dart';
 
 /// Алиас для совместимости с main.dart
 typedef HomePage = HomeScreen;
+
+/// Результат шторки создания / редактирования списка.
+typedef ListDraft = ({
+  String name,
+  SpotCategory category,
+  String? ssid,
+  String? password,
+  String icon,
+});
+
+/// Открывает шторку создания (initial == null) или редактирования списка.
+Future<ListDraft?> showListEditorSheet(BuildContext context,
+    {ItemList? initial}) {
+  return showSpotSheet<ListDraft>(
+    context,
+    builder: (_) => _ListEditorSheet(initial: initial),
+  );
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -19,9 +40,23 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
+  StreamSubscription<String?>? _nfcSub;
+
+  @override
+  void initState() {
+    super.initState();
+    // Касание метки, пока приложение открыто.
+    _nfcSub = NfcService.instance.taps.listen(_handleNfcTap);
+    // Приложение открыли касанием метки — сразу открываем нужный список.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final link = await NfcService.instance.takeInitialLink();
+      if (link != null && mounted) _handleNfcTap(link);
+    });
+  }
 
   @override
   void dispose() {
+    _nfcSub?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -35,11 +70,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _createList() async {
-    final result = await showSpotSheet<
-        ({String name, SpotCategory category, String? ssid, String? password})>(
-      context,
-      builder: (_) => const _CreateListSheet(),
-    );
+    final result = await showListEditorSheet(context);
     if (result == null || !mounted) return;
     appState.addList(
       result.name,
@@ -47,6 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
       category: result.category,
       wifiSsid: result.ssid,
       wifiPassword: result.password,
+      icon: result.icon,
     );
     showSpotSnack(
       context,
@@ -55,54 +87,110 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Future<void> _showListActions(ItemList list) async {
-    final action = await showSpotSheet<String>(
-      context,
-      builder: (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SheetTitle(list.name, subtitle: list.spotAddress),
-          const SizedBox(height: 16),
-          SpotButton(
-            label: tr('Переименовать', 'Rename'),
-            icon: Icons.edit_outlined,
-            onPressed: () => Navigator.of(ctx).pop('rename'),
-          ),
-          const SizedBox(height: 8),
-          SpotButton(
-            label: tr('Удалить список', 'Delete list'),
-            icon: Icons.delete_outline_rounded,
-            kind: SpotButtonKind.danger,
-            onPressed: () => Navigator.of(ctx).pop('delete'),
-          ),
-        ],
-      ),
+  Future<void> _editList(ItemList list) async {
+    final result = await showListEditorSheet(context, initial: list);
+    if (result == null || !mounted) return;
+    appState.renameList(
+      list.id,
+      result.name,
+      category: result.category,
+      wifiSsid: result.ssid,
+      wifiPassword: result.password,
+      icon: result.icon,
     );
-    if (action == null || !mounted) return;
+  }
 
-    if (action == 'rename') {
-      final name = await showTextInputSheet(
-        context,
-        title: tr('Переименовать список', 'Rename list'),
-        hint: tr('Название', 'Name'),
-        initial: list.name,
-        confirmLabel: tr('Сохранить', 'Save'),
-      );
-      if (name != null && mounted) appState.renameList(list.id, name);
-    } else if (action == 'delete') {
-      final ok = await showConfirmSheet(
-        context,
-        title: tr('Удалить «${list.name}»?', 'Delete “${list.name}”?'),
-        message: tr('Список и все его пункты будут удалены безвозвратно.',
-            'The list and all its items will be permanently deleted.'),
-        confirmLabel: tr('Удалить', 'Delete'),
-        destructive: true,
-      );
-      if (ok && mounted) {
-        appState.deleteList(list.id);
-        showSpotSnack(context, tr('Список удалён', 'List deleted'));
-      }
+  Future<void> _deleteList(ItemList list) async {
+    final ok = await showConfirmSheet(
+      context,
+      title: tr('Удалить «${list.name}»?', 'Delete “${list.name}”?'),
+      message: tr('Список и все его пункты будут удалены безвозвратно.',
+          'The list and all its items will be permanently deleted.'),
+      confirmLabel: tr('Удалить', 'Delete'),
+      destructive: true,
+    );
+    if (ok && mounted) {
+      appState.deleteList(list.id);
+      showSpotSnack(context, tr('Список удалён', 'List deleted'));
+    }
+  }
+
+  /// Меню по долгому нажатию на карточку (как Edit / Archive / Delete на макете).
+  Future<void> _showListMenu(BuildContext anchor, ItemList list) async {
+    HapticFeedback.mediumImpact();
+    final action = await showSpotMenu<String>(
+      anchor,
+      items: [
+        SpotMenuItem(
+          value: 'edit',
+          label: tr('Изменить', 'Edit'),
+          icon: Icons.edit_rounded,
+        ),
+        SpotMenuItem(
+          value: 'share',
+          label: tr('Поделиться', 'Share'),
+          icon: Icons.ios_share_rounded,
+        ),
+        SpotMenuItem(
+          value: 'delete',
+          label: tr('Удалить', 'Delete'),
+          icon: Icons.delete_rounded,
+          destructive: true,
+        ),
+      ],
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'edit':
+        await _editList(list);
+      case 'share':
+        await showShareSheet(context,
+            code: list.exportShareCode(), title: list.name);
+      case 'delete':
+        await _deleteList(list);
+    }
+  }
+
+  /// Меню «…» в шапке: создание, импорт, симуляция NFC, язык.
+  Future<void> _showMoreMenu(BuildContext anchor) async {
+    final action = await showSpotMenu<String>(
+      anchor,
+      items: [
+        SpotMenuItem(
+          value: 'new',
+          label: tr('Новый список', 'New list'),
+          subtitle: tr('Создать и привязать к метке', 'Create and link a tag'),
+          icon: Icons.add_box_rounded,
+        ),
+        SpotMenuItem(
+          value: 'import',
+          label: tr('Импорт по коду', 'Import by code'),
+          subtitle: tr('Список от другого человека', 'A list from someone else'),
+          icon: Icons.download_rounded,
+        ),
+        SpotMenuItem(
+          value: 'nfc',
+          label: tr('Симуляция NFC', 'Simulate NFC'),
+          subtitle: tr('Для эмулятора без NFC', 'For emulators without NFC'),
+          icon: Icons.nfc_rounded,
+        ),
+        SpotMenuItem(
+          value: 'lang',
+          label: appState.isRu ? 'English' : 'Русский',
+          icon: Icons.translate_rounded,
+        ),
+      ],
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'new':
+        await _createList();
+      case 'import':
+        await _importByCode();
+      case 'nfc':
+        await _openNfcSimulator();
+      case 'lang':
+        await appState.toggleLanguage();
     }
   }
 
@@ -132,26 +220,41 @@ class _HomeScreenState extends State<HomeScreen> {
     _handleNfcTap(address);
   }
 
-  void _handleNfcTap(String raw) {
-    final address = raw.trim();
+  void _handleNfcTap(String? raw) {
+    if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
+
+    if (raw == null || ItemList.idFromLink(raw) == null) {
+      showSpotSnackOn(
+        messenger,
+        tr('Это не метка SpotNote. Откройте список и нажмите «Записать на NFC».',
+            'Not a SpotNote tag. Open a list and tap “Write to NFC”.'),
+        kind: SpotSnackKind.error,
+      );
+      return;
+    }
+
+    final address = raw.trim();
     final target = appState.findBySpotAddress(address);
 
     if (target == null) {
       showSpotSnackOn(
         messenger,
-        tr('Метка не найдена: $address', 'Tag not found: $address'),
+        tr('Список по этой метке не найден на телефоне (возможно, удалён): $address',
+            'No list for this tag on this phone (maybe deleted): $address'),
         kind: SpotSnackKind.error,
       );
       return;
     }
 
     HapticFeedback.mediumImpact();
+    // Закрываем всё открытое поверх главного экрана, чтобы не копить экраны.
+    Navigator.of(context).popUntil((route) => route.isFirst);
     _openList(target);
     showSpotSnackOn(
       messenger,
-      tr('NFC-метка считана: переход по адресу ${target.spotAddress}',
-          'NFC tag read: opening ${target.spotAddress}'),
+      tr('NFC-метка считана: «${target.name}»',
+          'NFC tag read: “${target.name}”'),
       kind: SpotSnackKind.success,
       icon: Icons.nfc_rounded,
     );
@@ -165,92 +268,125 @@ class _HomeScreenState extends State<HomeScreen> {
       listenable: appState,
       builder: (context, _) {
         final lists = appState.filteredLists;
+        final bottomInset = MediaQuery.paddingOf(context).bottom;
+        final total = appState.lists.length;
+        final linked = appState.nfcLinkedLists.length;
+
         return Scaffold(
           backgroundColor: AppColors.kBg,
-          appBar: AppBar(
-            backgroundColor: AppColors.kBg,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
-            titleSpacing: 16,
-            title: const Text(
-              'SpotNote',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.3,
-                color: AppColors.kText,
-              ),
-            ),
-            actions: [
-              _LangButton(onPressed: appState.toggleLanguage),
-              IconButton(
-                tooltip: tr('Импорт по коду', 'Share Import'),
-                icon: const Icon(Icons.file_download_outlined,
-                    color: AppColors.kAccentBright),
-                onPressed: _importByCode,
-              ),
-              IconButton(
-                tooltip: tr('Симуляция NFC', 'Simulate NFC Tap'),
-                icon: const Icon(Icons.nfc_rounded,
-                    color: AppColors.kAccentBright),
-                onPressed: _openNfcSimulator,
-              ),
-              const SizedBox(width: 4),
-            ],
-            bottom: const SpotAppBarDivider(),
-          ),
-          floatingActionButton: SpotFab(
-            icon: Icons.add_rounded,
-            label: tr('Новый список', 'New list'),
-            onPressed: _createList,
-          ),
-          body: Column(
+          body: Stack(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: SpotTextField(
-                  controller: _searchCtrl,
-                  hint: tr('Поиск по названию или spot:// адресу...',
-                      'Search by title or spot:// address...'),
-                  prefixIcon: Icons.search_rounded,
-                  onChanged: appState.setSearchQuery,
-                  suffix: _searchCtrl.text.isEmpty
-                      ? null
-                      : IconButton(
-                          icon: const Icon(Icons.close_rounded,
-                              size: 18, color: AppColors.kDim),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            appState.setSearchQuery('');
-                          },
+              SafeArea(
+                bottom: false,
+                child: CustomScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  slivers: [
+                    // Шапка: круглые кнопки справа
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                            kScreenPadding, 8, kScreenPadding, 0),
+                        child: Row(
+                          children: [
+                            const Spacer(),
+                            CircleButton(
+                              icon: Icons.add_rounded,
+                              tooltip: tr('Новый список', 'New list'),
+                              onPressed: _createList,
+                            ),
+                            const SizedBox(width: 12),
+                            Builder(
+                              builder: (btn) => CircleButton(
+                                icon: Icons.more_horiz_rounded,
+                                tooltip: tr('Ещё', 'More'),
+                                onPressed: () => _showMoreMenu(btn),
+                              ),
+                            ),
+                          ],
                         ),
+                      ),
+                    ),
+                    // Крупный заголовок
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                            kScreenPadding, 18, kScreenPadding, 0),
+                        child: LargeTitle(
+                          'SpotNote',
+                          subtitle: total == 0
+                              ? null
+                              : tr(
+                                  'Списков: $total · на метках: $linked',
+                                  'Lists: $total · on tags: $linked',
+                                ),
+                        ),
+                      ),
+                    ),
+                    const SliverToBoxAdapter(child: _CategoryChips()),
+                    if (lists.isEmpty)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 100),
+                          child: total == 0
+                              ? EmptyState(
+                                  icon: Icons.nfc_rounded,
+                                  title: tr('Пока нет списков',
+                                      'No lists yet'),
+                                  subtitle: tr(
+                                      'Нажмите «+», создайте список и запишите его на NFC-метку',
+                                      'Tap “+”, create a list and write it to an NFC tag'),
+                                )
+                              : EmptyState(
+                                  icon: Icons.search_off_rounded,
+                                  title: tr('Ничего не найдено',
+                                      'Nothing found'),
+                                  subtitle: tr(
+                                      'Измените запрос или фильтр',
+                                      'Change the search or filter'),
+                                ),
+                        ),
+                      )
+                    else
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                            kScreenPadding, 4, kScreenPadding, 110 + bottomInset),
+                        sliver: SliverGrid(
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 14,
+                            crossAxisSpacing: 14,
+                            childAspectRatio: 0.82,
+                          ),
+                          delegate: SliverChildBuilderDelegate(
+                            (context, i) {
+                              final list = lists[i];
+                              return _ListCard(
+                                key: ValueKey('list_${list.id}'),
+                                list: list,
+                                onOpen: () => _openList(list),
+                                onMenu: (anchor) => _showListMenu(anchor, list),
+                              );
+                            },
+                            childCount: lists.length,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              const _CategoryChips(),
-              Expanded(
-                child: lists.isEmpty
-                    ? EmptyState(
-                        icon: Icons.inbox_outlined,
-                        title: tr('Ничего не найдено', 'Nothing found'),
-                        subtitle: tr(
-                            'Создайте новый список или измените фильтр',
-                            'Create a new list or change the filter'),
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                        itemCount: lists.length,
-                        separatorBuilder: (context, index) => const SizedBox(height: 10),
-                        itemBuilder: (context, i) {
-                          final list = lists[i];
-                          return _ListCard(
-                            key: ValueKey('list_${list.id}'),
-                            list: list,
-                            onOpen: () => _openList(list),
-                            onMenu: () => _showListActions(list),
-                          );
-                        },
-                      ),
+              // Поиск-пилюля внизу экрана
+              Positioned(
+                left: kScreenPadding,
+                right: kScreenPadding,
+                bottom: 12 + bottomInset,
+                child: SpotSearchBar(
+                  controller: _searchCtrl,
+                  hint: tr('Поиск', 'Search'),
+                  onChanged: appState.setSearchQuery,
+                ),
               ),
             ],
           ),
@@ -261,40 +397,7 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AppBar: language switch
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _LangButton extends StatelessWidget {
-  const _LangButton({required this.onPressed});
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final ru = appState.isRu;
-    const active = TextStyle(
-        fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.kText);
-    const idle = TextStyle(
-        fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.kDim);
-    return TextButton(
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        minimumSize: const Size(0, 36),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-      child: Text.rich(
-        TextSpan(children: [
-          TextSpan(text: 'RU', style: ru ? active : idle),
-          const TextSpan(text: ' / ', style: idle),
-          TextSpan(text: 'EN', style: ru ? idle : active),
-        ]),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Category filter chips
+// Фильтр по категориям
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _CategoryChips extends StatelessWidget {
@@ -305,24 +408,47 @@ class _CategoryChips extends StatelessWidget {
     final options = <(SpotCategory?, String)>[
       (null, tr('Все', 'All')),
       (SpotCategory.todo, 'To-Do'),
-      (SpotCategory.note, tr('Список', 'List')),
+      (SpotCategory.note, tr('Списки', 'Lists')),
       (SpotCategory.wifi, 'Wi-Fi'),
     ];
     final selected = appState.selectedCategory;
 
     return SizedBox(
-      height: 56,
+      height: 72,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.fromLTRB(kScreenPadding, 18, kScreenPadding, 14),
         itemCount: options.length,
         separatorBuilder: (context, index) => const SizedBox(width: 8),
         itemBuilder: (context, i) {
           final (cat, label) = options[i];
-          return _FilterChipButton(
-            label: label,
-            selected: selected == cat,
-            onTap: () => appState.setCategoryFilter(cat),
+          final isSelected = selected == cat;
+          return GestureDetector(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              appState.setCategoryFilter(cat);
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: isSelected ? AppColors.kAccentBright : AppColors.kCard,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: isSelected ? AppColors.kAccentBright : AppColors.kBorder,
+                  width: 1,
+                ),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: isSelected ? AppColors.kBg : AppColors.kDim,
+                ),
+              ),
+            ),
           );
         },
       ),
@@ -330,53 +456,8 @@ class _CategoryChips extends StatelessWidget {
   }
 }
 
-class _FilterChipButton extends StatelessWidget {
-  const _FilterChipButton({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(20);
-    return Container(
-      decoration: BoxDecoration(
-        color: selected ? AppColors.kSurfaceElevated : Colors.transparent,
-        borderRadius: radius,
-        border: Border.all(
-          color: selected ? AppColors.kAccent : AppColors.kBorder,
-          width: 1,
-        ),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: radius,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                color: selected ? AppColors.kText : AppColors.kDim,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
-// List card
+// Карточка списка в сетке
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _ListCard extends StatelessWidget {
@@ -389,192 +470,143 @@ class _ListCard extends StatelessWidget {
 
   final ItemList list;
   final VoidCallback onOpen;
-  final VoidCallback onMenu;
+  final void Function(BuildContext anchor) onMenu;
+
+  String _subtitle() {
+    switch (list.category) {
+      case SpotCategory.todo:
+        final total = list.items.where((i) => i.isTodo).length;
+        final done = list.items.where((i) => i.isTodo && i.done).length;
+        if (total == 0) return itemsCountLabel(0);
+        return tr('Готово $done из $total', '$done of $total done');
+      case SpotCategory.wifi:
+        final ssid = list.wifiSsid ?? '';
+        return ssid.isEmpty ? 'Wi-Fi' : ssid;
+      case SpotCategory.note:
+        return itemsCountLabel(list.items.length);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final isTodo = list.category == SpotCategory.todo;
-    final isWifi = list.category == SpotCategory.wifi;
+    final hasTodoItems = isTodo && list.items.any((i) => i.isTodo);
+    final p = list.progress.clamp(0.0, 1.0).toDouble();
 
-    return SpotCard(
-      onTap: onOpen,
-      onLongPress: onMenu,
-      padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: AppColors.kSurfaceElevated,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.kBorder, width: 1),
-                ),
-                child: Icon(categoryIcon(list.category),
-                    size: 20, color: AppColors.kAccentBright),
+    return Builder(
+      builder: (anchor) => SpotCard(
+        onTap: onOpen,
+        onLongPress: () => onMenu(anchor),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                IconCircle(listIcon(list), size: 60),
+                const Spacer(),
+                if (list.isNfcLinked)
+                  const Icon(Icons.nfc_rounded,
+                      size: 20, color: AppColors.kSuccess),
+              ],
+            ),
+            const Spacer(),
+            Text(
+              list.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 19,
+                height: 1.15,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                color: AppColors.kText,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        list.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.kText,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          SpotAddressBadge(address: list.spotAddress),
-                          if (list.isNfcLinked) const NfcStatusBadge(),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _subtitle(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 14,
+                color: AppColors.kDim,
+                fontFamily:
+                    list.category == SpotCategory.wifi ? kMonoFont : null,
               ),
-              IconButton(
-                tooltip: tr('Действия', 'Actions'),
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.more_vert_rounded,
-                    size: 20, color: AppColors.kDim),
-                onPressed: onMenu,
+            ),
+            if (hasTodoItems) ...[
+              const SizedBox(height: 10),
+              LinearProgressIndicator(
+                value: p,
+                minHeight: 4,
+                borderRadius: BorderRadius.circular(2),
+                backgroundColor: AppColors.kSurfaceElevated,
+                color: p >= 1 ? AppColors.kSuccess : AppColors.kAccentBright,
               ),
             ],
-          ),
-          if (isTodo) ...[
-            const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: _ProgressRow(list: list),
-            ),
           ],
-          if (isWifi) ...[
-            const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: _SsidRow(list: list),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
 }
 
-class _ProgressRow extends StatelessWidget {
-  const _ProgressRow({required this.list});
-  final ItemList list;
-
-  @override
-  Widget build(BuildContext context) {
-    final total = list.items.length;
-    final done = list.items.where((i) => i.done).length;
-    final p = list.progress.toDouble().clamp(0.0, 1.0).toDouble();
-    return Row(
-      children: [
-        Expanded(
-          child: LinearProgressIndicator(
-            value: p,
-            minHeight: 3,
-            borderRadius: BorderRadius.circular(2),
-            backgroundColor: AppColors.kBorder,
-            color: p >= 1 ? AppColors.kSuccess : AppColors.kAccentBright,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Text(
-          '$done/$total',
-          style: const TextStyle(
-            fontFamily: kMonoFont,
-            fontSize: 12,
-            color: AppColors.kDim,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SsidRow extends StatelessWidget {
-  const _SsidRow({required this.list});
-  final ItemList list;
-
-  @override
-  Widget build(BuildContext context) {
-    final ssid = list.wifiSsid == null ? '' : list.wifiSsid.toString();
-    return Row(
-      children: [
-        const Icon(Icons.router_outlined, size: 16, color: AppColors.kDim),
-        const SizedBox(width: 8),
-        const Text('SSID',
-            style: TextStyle(fontSize: 12, color: AppColors.kDim)),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            ssid.isEmpty ? '—' : ssid,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontFamily: kMonoFont,
-              fontSize: 13,
-              color: AppColors.kText,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
-// Sheet: create list (с поддержкой Wi-Fi SSID & Password)
+// Шторка: создание / редактирование списка
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _CreateListSheet extends StatefulWidget {
-  const _CreateListSheet();
+class _ListEditorSheet extends StatefulWidget {
+  const _ListEditorSheet({this.initial});
+  final ItemList? initial;
 
   @override
-  State<_CreateListSheet> createState() => _CreateListSheetState();
+  State<_ListEditorSheet> createState() => _ListEditorSheetState();
 }
 
-class _CreateListSheetState extends State<_CreateListSheet> {
-  final TextEditingController _c = TextEditingController();
-  final TextEditingController _ssidCtrl = TextEditingController();
-  final TextEditingController _passCtrl = TextEditingController();
-  SpotCategory _cat = SpotCategory.todo;
+class _ListEditorSheetState extends State<_ListEditorSheet> {
+  late final TextEditingController _name =
+      TextEditingController(text: widget.initial?.name ?? '');
+  late final TextEditingController _ssid =
+      TextEditingController(text: widget.initial?.wifiSsid ?? '');
+  late final TextEditingController _pass =
+      TextEditingController(text: widget.initial?.wifiPassword ?? '');
+
+  late SpotCategory _cat = widget.initial?.category ?? SpotCategory.todo;
+  late String _icon = widget.initial?.icon ?? defaultIconKey(_cat);
+
+  /// Пользователь сам выбрал иконку — больше не меняем её при смене категории.
+  late bool _iconTouched = widget.initial?.icon != null;
+  bool _showPass = false;
+
+  bool get _isEdit => widget.initial != null;
+  bool get _valid => _name.text.trim().isNotEmpty;
 
   @override
   void dispose() {
-    _c.dispose();
-    _ssidCtrl.dispose();
-    _passCtrl.dispose();
+    _name.dispose();
+    _ssid.dispose();
+    _pass.dispose();
     super.dispose();
   }
 
+  void _setCategory(SpotCategory c) {
+    setState(() {
+      _cat = c;
+      if (!_iconTouched) _icon = defaultIconKey(c);
+    });
+  }
+
   void _submit() {
-    final v = _c.text.trim();
-    if (v.isEmpty) return;
-    Navigator.of(context).pop((
-      name: v,
+    if (!_valid) return;
+    final isWifi = _cat == SpotCategory.wifi;
+    Navigator.of(context).pop<ListDraft>((
+      name: _name.text.trim(),
       category: _cat,
-      ssid: _cat == SpotCategory.wifi ? _ssidCtrl.text.trim() : null,
-      password: _cat == SpotCategory.wifi ? _passCtrl.text.trim() : null,
+      ssid: isWifi ? _ssid.text.trim() : null,
+      password: isWifi ? _pass.text.trim() : null,
+      icon: _icon,
     ));
   }
 
@@ -584,115 +616,80 @@ class _CreateListSheetState extends State<_CreateListSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SheetTitle(tr('Новый список', 'New list')),
-        const SizedBox(height: 16),
+        SheetHeader(
+          title: _isEdit
+              ? tr('Изменить', 'Edit list')
+              : tr('Новый список', 'New list'),
+          actionLabel: _isEdit ? tr('Готово', 'Done') : tr('Создать', 'Add'),
+          onAction: _valid ? _submit : null,
+        ),
+        const SizedBox(height: 24),
+        Center(
+          child: IconCircle(
+            kListIcons[_icon] ?? categoryIcon(_cat),
+            size: 120,
+            iconSize: 54,
+            color: AppColors.kCard,
+          ),
+        ),
+        const SizedBox(height: 24),
         SpotTextField(
-          controller: _c,
-          hint: tr('Название (напр. Выход из общаги)',
-              'Title (e.g. Dorm Exit Checklist)'),
-          autofocus: true,
-          textInputAction: TextInputAction.next,
+          controller: _name,
+          hint: tr('Название списка', 'List name'),
+          autofocus: !_isEdit,
+          large: true,
+          textInputAction: TextInputAction.done,
           onChanged: (_) => setState(() {}),
           onSubmitted: (_) => _submit(),
         ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            for (final c in SpotCategory.values) ...[
-              Expanded(
-                child: _CategoryOption(
-                  category: c,
-                  selected: _cat == c,
-                  onTap: () => setState(() => _cat = c),
-                ),
-              ),
-              if (c != SpotCategory.values.last) const SizedBox(width: 8),
-            ],
-          ],
-        ),
+        const SizedBox(height: 20),
+        SectionLabel(tr('Категория', 'Category')),
+        const SizedBox(height: 10),
+        CategorySegments(value: _cat, onChanged: _setCategory),
         if (_cat == SpotCategory.wifi) ...[
           const SizedBox(height: 12),
           SpotTextField(
-            controller: _ssidCtrl,
-            hint: tr('Имя сети Wi-Fi (SSID)', 'Wi-Fi Network Name (SSID)'),
-            prefixIcon: Icons.wifi_rounded,
+            controller: _ssid,
+            label: tr('Имя сети (SSID)', 'Network name (SSID)'),
+            hint: 'MyHome_5G',
             mono: true,
           ),
           const SizedBox(height: 10),
           SpotTextField(
-            controller: _passCtrl,
-            hint: tr('Пароль от Wi-Fi', 'Wi-Fi Password'),
-            prefixIcon: Icons.lock_outline_rounded,
+            controller: _pass,
+            label: tr('Пароль', 'Password'),
+            hint: tr('Пусто — открытая сеть', 'Empty — open network'),
             mono: true,
-            onSubmitted: (_) => _submit(),
+            obscure: !_showPass,
+            suffix: IconButton(
+              icon: Icon(
+                _showPass
+                    ? Icons.visibility_off_rounded
+                    : Icons.visibility_rounded,
+                size: 20,
+                color: AppColors.kDim,
+              ),
+              onPressed: () => setState(() => _showPass = !_showPass),
+            ),
           ),
         ],
-        const SizedBox(height: 16),
-        SpotButton(
-          label: tr('Создать', 'Create'),
-          kind: SpotButtonKind.primary,
-          onPressed: _c.text.trim().isEmpty ? null : _submit,
+        const SizedBox(height: 20),
+        SectionLabel(tr('Иконка', 'Icon')),
+        const SizedBox(height: 10),
+        IconPickerGrid(
+          selected: _icon,
+          onSelected: (key) => setState(() {
+            _icon = key;
+            _iconTouched = true;
+          }),
         ),
       ],
     );
   }
 }
 
-class _CategoryOption extends StatelessWidget {
-  const _CategoryOption({
-    required this.category,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final SpotCategory category;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(10);
-    return Container(
-      decoration: BoxDecoration(
-        color: selected ? AppColors.kSurfaceElevated : Colors.transparent,
-        borderRadius: radius,
-        border: Border.all(
-          color: selected ? AppColors.kAccent : AppColors.kBorder,
-          width: 1,
-        ),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: radius,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Column(
-              children: [
-                Icon(categoryIcon(category),
-                    size: 20,
-                    color: selected ? AppColors.kAccentBright : AppColors.kDim),
-                const SizedBox(height: 6),
-                Text(
-                  categoryLabel(category),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: selected ? AppColors.kText : AppColors.kDim,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
-// Sheet: import by code
+// Шторка: импорт по коду
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _ImportSheet extends StatefulWidget {
@@ -731,39 +728,33 @@ class _ImportSheetState extends State<_ImportSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SheetTitle(
-          tr('Импорт по коду', 'Share Import'),
-          subtitle: tr('Вставьте код, полученный через «Поделиться»',
-              'Paste a code received via “Share”'),
+        SheetHeader(
+          title: tr('Импорт', 'Import'),
+          actionLabel: tr('Добавить', 'Add'),
+          onAction: _c.text.trim().isEmpty ? null : _submit,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          tr('Вставьте код, который вам прислали через «Поделиться»',
+              'Paste a code someone sent you via “Share”'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 14, color: AppColors.kDim),
         ),
         const SizedBox(height: 16),
         SpotTextField(
           controller: _c,
-          hint: tr('Код списка', 'List code'),
+          label: tr('Код списка', 'List code'),
+          hint: 'SPOTNOTE_SHARE:…',
           mono: true,
           maxLines: 5,
           autofocus: true,
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: SpotButton(
-                label: tr('Вставить', 'Paste'),
-                icon: Icons.content_paste_rounded,
-                onPressed: _paste,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: SpotButton(
-                label: tr('Импортировать', 'Import'),
-                kind: SpotButtonKind.primary,
-                onPressed: _c.text.trim().isEmpty ? null : _submit,
-              ),
-            ),
-          ],
+        SpotButton(
+          label: tr('Вставить из буфера', 'Paste from clipboard'),
+          icon: Icons.content_paste_rounded,
+          onPressed: _paste,
         ),
       ],
     );
@@ -771,7 +762,7 @@ class _ImportSheetState extends State<_ImportSheet> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Sheet: NFC simulator
+// Шторка: симуляция NFC (для эмулятора)
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _NfcSimSheet extends StatefulWidget {
@@ -794,8 +785,8 @@ class _NfcSimSheetState extends State<_NfcSimSheet> {
   void _submitManual() {
     final v = _c.text.trim();
     if (v.isEmpty) {
-      setState(() => _error = tr('Введите spot:// адрес или короткий ID',
-          'Enter a spot:// address or short ID'));
+      setState(() => _error = tr('Введите ссылку spotnote:// или короткий ID',
+          'Enter a tag link or short ID'));
       return;
     }
     Navigator.of(context).pop(v);
@@ -809,25 +800,36 @@ class _NfcSimSheetState extends State<_NfcSimSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SheetTitle(
-          tr('Симуляция NFC', 'Simulate NFC Tap'),
-          subtitle: tr('Выберите привязанную метку или введите адрес',
-              'Pick a linked tag or enter an address'),
+        SheetHeader(
+          title: tr('Симуляция NFC', 'Simulate NFC'),
+          cancelLabel: tr('Закрыть', 'Close'),
+        ),
+        const SizedBox(height: 20),
+        Center(
+          child: IconCircle(
+            Icons.nfc_rounded,
+            size: 96,
+            color: tint(AppColors.kSuccess, 24),
+            iconColor: AppColors.kSuccess,
+            borderColor: tint(AppColors.kSuccess, 90),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          tr('Выберите метку — приложение откроет список, как при касании',
+              'Pick a tag — the app opens the list as if you tapped it'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 14, color: AppColors.kDim),
         ),
         const SizedBox(height: 20),
         SectionLabel(tr('Привязанные метки', 'Linked tags')),
         const SizedBox(height: 10),
         if (linked.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.kBorder, width: 1),
-            ),
+          SpotCard(
             child: Text(
-              tr('Нет списков, привязанных к NFC. Откройте список и нажмите «Записать на NFC».',
-                  'No lists linked to NFC yet. Open a list and tap “Write to NFC”.'),
-              style: const TextStyle(fontSize: 13, color: AppColors.kDim),
+              tr('Нет списков на метках. Откройте список и нажмите «Записать на NFC».',
+                  'No lists on tags yet. Open a list and tap “Write to NFC”.'),
+              style: const TextStyle(fontSize: 14, color: AppColors.kDim),
             ),
           )
         else
@@ -838,15 +840,13 @@ class _NfcSimSheetState extends State<_NfcSimSheet> {
             ),
             const SizedBox(height: 8),
           ],
-        const SizedBox(height: 12),
-        SectionLabel(tr('Или введите адрес', 'Or enter an address')),
-        const SizedBox(height: 10),
+        const SizedBox(height: 16),
         SpotTextField(
           controller: _c,
-          hint: 'spot://todo/a101',
+          label: tr('Или введите ссылку', 'Or enter a link'),
+          hint: 'spotnote://list/a101',
           mono: true,
           errorText: _error,
-          prefixIcon: Icons.link_rounded,
           textInputAction: TextInputAction.go,
           onChanged: (_) {
             if (_error != null) setState(() => _error = null);
@@ -872,15 +872,12 @@ class _LinkedTagTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tag = list.nfcTagLabel == null ? '' : list.nfcTagLabel.toString();
     return SpotCard(
-      color: AppColors.kSurfaceElevated,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
       onTap: onTap,
       child: Row(
         children: [
-          Icon(categoryIcon(list.category),
-              size: 20, color: AppColors.kAccentBright),
+          IconCircle(listIcon(list), size: 44),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -891,19 +888,19 @@ class _LinkedTagTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 14,
+                    fontSize: 16,
                     fontWeight: FontWeight.w600,
                     color: AppColors.kText,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  tag.isEmpty ? list.spotAddress : '${list.spotAddress} · $tag',
+                  list.spotAddress,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontFamily: kMonoFont,
-                    fontSize: 11,
+                    fontSize: 12,
                     color: AppColors.kDim,
                   ),
                 ),
