@@ -131,10 +131,10 @@ class ItemList {
           : clean;
       final decoded = utf8.decode(base64Url.decode(base64Part));
       final map = jsonDecode(decoded) as Map<String, dynamic>;
-      final imported = ItemList.fromJson(map);
-      // Генерируем новый локальный ID при импорте, чтобы не было конфликта
-      imported.id = _generateShortId();
-      return imported;
+      // ID НЕ меняем: он и есть ссылка на NFC-метке (spotnote://list/<id>).
+      // С тем же ID одна метка открывает этот список на любом телефоне,
+      // куда им поделились.
+      return ItemList.fromJson(map);
     } catch (_) {
       return null;
     }

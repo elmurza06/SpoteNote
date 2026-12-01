@@ -72,7 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _createList() async {
     final result = await showListEditorSheet(context);
     if (result == null || !mounted) return;
-    appState.addList(
+    final created = appState.addList(
       result.name,
       result.category,
       category: result.category,
@@ -80,6 +80,8 @@ class _HomeScreenState extends State<HomeScreen> {
       wifiPassword: result.password,
       icon: result.icon,
     );
+    // Сразу открываем новый список — можно добавлять пункты.
+    _openList(created);
     showSpotSnack(
       context,
       tr('Список «${result.name}» создан', 'List “${result.name}” created'),
@@ -90,6 +92,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _editList(ItemList list) async {
     final result = await showListEditorSheet(context, initial: list);
     if (result == null || !mounted) return;
+    final oldCategory = list.category;
     appState.renameList(
       list.id,
       result.name,
@@ -98,6 +101,9 @@ class _HomeScreenState extends State<HomeScreen> {
       wifiPassword: result.password,
       icon: result.icon,
     );
+    if (oldCategory != result.category && mounted) {
+      await offerItemTypeConversion(context, list);
+    }
   }
 
   Future<void> _deleteList(ItemList list) async {
@@ -194,20 +200,56 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Метка указывает на несуществующий список: выбрать список и записать метку заново.
+  Future<void> _rewriteTag() async {
+    if (!mounted) return;
+    if (appState.lists.isEmpty) {
+      showSpotSnack(context,
+          tr('Сначала создайте список', 'Create a list first'),
+          kind: SpotSnackKind.error);
+      return;
+    }
+    final list = await showSpotSheet<ItemList>(
+      context,
+      builder: (_) => const _PickListSheet(),
+    );
+    if (list == null || !mounted) return;
+    final label = await showNfcWriteSheet(context, address: list.spotAddress);
+    if (label == null || !mounted) return;
+    appState.bindNfcTag(list.id, label);
+    showSpotSnack(
+      context,
+      tr('Метка записана для «${list.name}»', 'Tag written for “${list.name}”'),
+      kind: SpotSnackKind.success,
+      icon: Icons.nfc_rounded,
+    );
+    _openList(list);
+  }
+
   Future<void> _importByCode() async {
     final code = await showSpotSheet<String>(
       context,
       builder: (_) => const _ImportSheet(),
     );
     if (code == null || !mounted) return;
-    final ok = appState.importSharedList(code);
+    final result = appState.importSharedListDetailed(code);
+    if (result == null) {
+      showSpotSnack(
+        context,
+        tr('Неверный код — не удалось импортировать',
+            'Invalid code — import failed'),
+        kind: SpotSnackKind.error,
+      );
+      return;
+    }
+    final name = result.list.name;
     showSpotSnack(
       context,
-      ok
-          ? tr('Список импортирован', 'List imported')
-          : tr('Неверный код — не удалось импортировать',
-              'Invalid code — import failed'),
-      kind: ok ? SpotSnackKind.success : SpotSnackKind.error,
+      result.updated
+          ? tr('Список «$name» обновлён', 'List “$name” updated')
+          : tr('Список «$name» добавлен — его метка работает и здесь',
+              'List “$name” added — its tag works here too'),
+      kind: SpotSnackKind.success,
     );
   }
 
@@ -240,9 +282,11 @@ class _HomeScreenState extends State<HomeScreen> {
     if (target == null) {
       showSpotSnackOn(
         messenger,
-        tr('Список по этой метке не найден на телефоне (возможно, удалён): $address',
-            'No list for this tag on this phone (maybe deleted): $address'),
+        tr('Списка с этой метки нет на телефоне — возможно, он удалён или им ещё не поделились.',
+            'The list from this tag is not on this phone — maybe deleted or not shared yet.'),
         kind: SpotSnackKind.error,
+        actionLabel: tr('Переписать метку', 'Rewrite tag'),
+        onAction: _rewriteTag,
       );
       return;
     }
@@ -682,6 +726,43 @@ class _ListEditorSheetState extends State<_ListEditorSheet> {
             _icon = key;
             _iconTouched = true;
           }),
+        ),
+      ],
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Шторка: выбрать список, на который переписать метку
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _PickListSheet extends StatelessWidget {
+  const _PickListSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SheetHeader(title: tr('Какой список на метку?', 'Which list?')),
+        const SizedBox(height: 16),
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.55,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final list in appState.lists) ...[
+                _LinkedTagTile(
+                  list: list,
+                  onTap: () => Navigator.of(context).pop(list),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ],
+          ),
         ),
       ],
     );

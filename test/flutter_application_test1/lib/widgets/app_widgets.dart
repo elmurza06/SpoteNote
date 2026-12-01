@@ -582,6 +582,7 @@ class SpotTextField extends StatelessWidget {
     this.maxLines = 1,
     this.onSubmitted,
     this.onChanged,
+    this.onEditingComplete,
     this.prefixIcon,
     this.errorText,
     this.textInputAction,
@@ -602,6 +603,9 @@ class SpotTextField extends StatelessWidget {
   final int maxLines;
   final ValueChanged<String>? onSubmitted;
   final ValueChanged<String>? onChanged;
+
+  /// Если задан — Enter НЕ убирает фокус (нужно для ввода подряд).
+  final VoidCallback? onEditingComplete;
   final IconData? prefixIcon;
   final String? errorText;
   final TextInputAction? textInputAction;
@@ -654,6 +658,7 @@ class SpotTextField extends StatelessWidget {
                     minLines: 1,
                     onSubmitted: onSubmitted,
                     onChanged: onChanged,
+                    onEditingComplete: onEditingComplete,
                     textInputAction: textInputAction,
                     cursorColor: AppColors.kAccentBright,
                     style: textStyle,
@@ -688,6 +693,7 @@ class SpotTextField extends StatelessWidget {
       minLines: 1,
       onSubmitted: onSubmitted,
       onChanged: onChanged,
+      onEditingComplete: onEditingComplete,
       textInputAction: textInputAction,
       cursorColor: AppColors.kAccentBright,
       style: textStyle,
@@ -835,6 +841,8 @@ void showSpotSnackOn(
   String message, {
   SpotSnackKind kind = SpotSnackKind.info,
   IconData? icon,
+  String? actionLabel,
+  VoidCallback? onAction,
 }) {
   final Color color;
   final IconData defaultIcon;
@@ -861,7 +869,14 @@ void showSpotSnackOn(
         backgroundColor: AppColors.kSurfaceElevated,
         elevation: 0,
         margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        duration: const Duration(seconds: 3),
+        duration: Duration(seconds: onAction == null ? 3 : 7),
+        action: onAction == null
+            ? null
+            : SnackBarAction(
+                label: actionLabel ?? 'OK',
+                textColor: AppColors.kAccentBright,
+                onPressed: onAction,
+              ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
           side: const BorderSide(color: AppColors.kBorder, width: 1),
@@ -1326,7 +1341,6 @@ class _TextInputSheetState extends State<_TextInputSheet> {
           hint: widget.hint,
           autofocus: true,
           large: true,
-          maxLines: 4,
           textInputAction: TextInputAction.done,
           onChanged: (_) => setState(() {}),
           onSubmitted: (_) => _submit(),
@@ -1747,4 +1761,177 @@ String itemsCountLabel(int n) {
     word = 'пунктов';
   }
   return '$n $word';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Смена типа списка: перевести старые пункты в новый тип?
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Вызывать после смены категории «Список» ↔ «To-Do».
+/// Если в списке есть пункты «не того» типа — спрашивает, что с ними сделать:
+/// все сразу, выборочно или оставить как есть. Ничего не делает для Wi-Fi.
+Future<void> offerItemTypeConversion(
+    BuildContext context, ItemList list) async {
+  if (list.category == SpotCategory.wifi) return;
+  final toTodo = list.category == SpotCategory.todo;
+  final mismatched = list.items.where((i) => i.isTodo != toTodo).toList();
+  if (mismatched.isEmpty) return;
+
+  final ids = await showSpotSheet<Set<String>>(
+    context,
+    builder: (_) => _ConvertItemsSheet(items: mismatched, toTodo: toTodo),
+  );
+  if (ids == null || ids.isEmpty) return;
+  appState.setItemsTodo(list.id, ids, toTodo);
+}
+
+class _ConvertItemsSheet extends StatefulWidget {
+  const _ConvertItemsSheet({required this.items, required this.toTodo});
+  final List<Item> items;
+  final bool toTodo;
+
+  @override
+  State<_ConvertItemsSheet> createState() => _ConvertItemsSheetState();
+}
+
+class _ConvertItemsSheetState extends State<_ConvertItemsSheet> {
+  bool _picking = false;
+  late final Set<String> _selected = widget.items.map((i) => i.id).toSet();
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.items.length;
+    final title = widget.toTodo
+        ? tr('Добавить галочки?', 'Add checkboxes?')
+        : tr('Убрать галочки?', 'Remove checkboxes?');
+    final message = widget.toTodo
+        ? tr('Теперь это To-Do. ${itemsCountLabel(n)} пока без галочек — сделать их задачами?',
+            'This is a To-Do now. ${itemsCountLabel(n)} have no checkbox yet — turn them into tasks?')
+        : tr('Теперь это обычный список. Убрать галочки у ${itemsCountLabel(n)}?',
+            'This is a plain list now. Remove checkboxes from ${itemsCountLabel(n)}?');
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 4),
+        Center(
+          child: IconCircle(
+            widget.toTodo
+                ? Icons.checklist_rounded
+                : Icons.format_list_bulleted_rounded,
+            size: 64,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: AppColors.kText,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 14, color: AppColors.kDim),
+        ),
+        const SizedBox(height: 18),
+        if (!_picking) ...[
+          SpotButton(
+            label: tr('Да, все ($n)', 'Yes, all ($n)'),
+            icon: Icons.done_all_rounded,
+            kind: SpotButtonKind.primary,
+            onPressed: () => Navigator.of(context).pop(_selected.toSet()),
+          ),
+          const SizedBox(height: 10),
+          SpotButton(
+            label: tr('Выбрать вручную', 'Choose items'),
+            icon: Icons.checklist_rounded,
+            onPressed: () => setState(() => _picking = true),
+          ),
+          const SizedBox(height: 10),
+          SpotButton(
+            label: tr('Оставить как есть', 'Keep as is'),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ] else ...[
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final item in widget.items)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: SpotCard(
+                      radius: 18,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 14),
+                      onTap: () => setState(() {
+                        if (!_selected.remove(item.id)) {
+                          _selected.add(item.id);
+                        }
+                      }),
+                      child: Row(
+                        children: [
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 140),
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(7),
+                              color: _selected.contains(item.id)
+                                  ? AppColors.kAccentBright
+                                  : Colors.transparent,
+                              border: Border.all(
+                                color: _selected.contains(item.id)
+                                    ? AppColors.kAccentBright
+                                    : AppColors.kDim,
+                                width: 1.6,
+                              ),
+                            ),
+                            child: _selected.contains(item.id)
+                                ? const Icon(Icons.check_rounded,
+                                    size: 16, color: AppColors.kBg)
+                                : null,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              item.text,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 15, color: AppColors.kText),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          SpotButton(
+            label: tr('Применить (${_selected.length})',
+                'Apply (${_selected.length})'),
+            kind: SpotButtonKind.primary,
+            onPressed: _selected.isEmpty
+                ? null
+                : () => Navigator.of(context).pop(_selected.toSet()),
+          ),
+          const SizedBox(height: 10),
+          SpotButton(
+            label: tr('Назад', 'Back'),
+            onPressed: () => setState(() => _picking = false),
+          ),
+        ],
+      ],
+    );
+  }
 }

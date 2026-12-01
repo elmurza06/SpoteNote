@@ -5,7 +5,7 @@ import '../../core/constants/app_colors.dart';
 import '../../providers/app_state.dart';
 import '../../widgets/app_widgets.dart';
 
-/// Онбординг: 3 экрана о том, что делает SpotNote.
+/// Онбординг: 4 экрана о том, что делает SpotNote (3-й — квиз «To-Do или список»).
 /// Показывается только при первом запуске (флаг в shared_preferences).
 /// После «Начать» или «Пропустить» appState.completeOnboarding()
 /// переключает MaterialApp на главный экран.
@@ -20,7 +20,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final PageController _controller = PageController();
   int _page = 0;
 
-  static const int _pageCount = 3;
+  static const int _pageCount = 4;
 
   bool get _isLast => _page == _pageCount - 1;
 
@@ -64,6 +64,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         body: tr(
             'Сами списки лежат файлами на твоём телефоне и работают без интернета. Меняй список сколько угодно — метку перезаписывать не нужно.',
             'Your lists live as files on your phone and work offline. Edit a list as much as you like — no need to rewrite the tag.'),
+      ),
+      _OnboardingPageData(
+        hero: const _TypeQuizHero(),
+        title: tr('To-Do или список?', 'To-Do or list?'),
+        body: tr(
+            'To-Do — дела с галочками: отмечаешь сделанное и видишь «Готово 2 из 5». Список — просто пункты без галочек: что взять, коды, заметки. Тип можно сменить в любой момент.',
+            'To-Do — tasks with checkboxes: tick what is done and see “2 of 5 done”. List — plain items without checkboxes: what to take, codes, notes. You can switch the type anytime.'),
       ),
       _OnboardingPageData(
         hero: const _UseCasesHero(),
@@ -408,6 +415,184 @@ class _UseCasesHero extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 3. Мини-квиз: пользователь сам решает, To-Do это или список.
+class _TypeQuizHero extends StatefulWidget {
+  const _TypeQuizHero();
+
+  @override
+  State<_TypeQuizHero> createState() => _TypeQuizHeroState();
+}
+
+class _TypeQuizHeroState extends State<_TypeQuizHero> {
+  int _q = 0;
+  bool? _answeredTodo; // что выбрал пользователь в текущем вопросе
+
+  List<(String, bool, String)> get _questions => [
+        (
+          tr('Позвонить бабушке, оплатить интернет, сдать лабу',
+              'Call grandma, pay for internet, hand in the lab'),
+          true,
+          tr('Это дела — их выполняют и отмечают галочкой.',
+              'These are tasks — you do them and tick them off.'),
+        ),
+        (
+          tr('Код домофона 47К, пароль гостевого Wi-Fi',
+              'Door code 47K, guest Wi-Fi password'),
+          false,
+          tr('Это просто информация — отмечать нечего.',
+              'This is just info — nothing to tick off.'),
+        ),
+        (
+          tr('Перед выходом: ключи, зарядка, пропуск',
+              'Before leaving: keys, charger, pass'),
+          true,
+          tr('Проверяешь по одному и ставишь галочки.',
+              'You check them one by one.'),
+        ),
+      ];
+
+  void _answer(bool todo) {
+    if (_answeredTodo != null) return;
+    final correct = todo == _questions[_q].$2;
+    HapticFeedback.selectionClick();
+    setState(() => _answeredTodo = todo);
+    if (correct) HapticFeedback.lightImpact();
+    Future.delayed(const Duration(milliseconds: 1600), () {
+      if (!mounted) return;
+      setState(() {
+        _q = (_q + 1) % _questions.length;
+        _answeredTodo = null;
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (text, isTodo, why) = _questions[_q];
+    final answered = _answeredTodo != null;
+    final correct = answered && _answeredTodo == isTodo;
+
+    Widget option(bool todo) {
+      final selected = _answeredTodo == todo;
+      final isRight = todo == isTodo;
+      Color border = AppColors.kBorder;
+      Color bg = AppColors.kCard;
+      if (answered && isRight) {
+        border = AppColors.kSuccess;
+        bg = tint(AppColors.kSuccess, 30);
+      } else if (selected) {
+        border = AppColors.kDanger;
+        bg = tint(AppColors.kDanger, 26);
+      }
+      return Expanded(
+        child: GestureDetector(
+          onTap: () => _answer(todo),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            height: 56,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: border, width: 1.5),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  todo
+                      ? Icons.check_box_rounded
+                      : Icons.format_list_bulleted_rounded,
+                  size: 20,
+                  color: AppColors.kText,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  todo ? 'To-Do' : tr('Список', 'List'),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.kText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              tr('Проверь себя · ${_q + 1}/${_questions.length}',
+                  'Quick check · ${_q + 1}/${_questions.length}'),
+              style: const TextStyle(
+                fontSize: 12,
+                letterSpacing: 0.6,
+                fontWeight: FontWeight.w600,
+                color: AppColors.kDim,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child: Container(
+            key: ValueKey(_q),
+            width: double.infinity,
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.kCard,
+              borderRadius: BorderRadius.circular(kRadius),
+              border: Border.all(color: AppColors.kBorder, width: 1),
+            ),
+            child: Text(
+              '«$text»',
+              style: const TextStyle(
+                fontSize: 18,
+                height: 1.3,
+                fontWeight: FontWeight.w600,
+                color: AppColors.kText,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            option(true),
+            const SizedBox(width: 10),
+            option(false),
+          ],
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 40,
+          child: AnimatedOpacity(
+            opacity: answered ? 1 : 0,
+            duration: const Duration(milliseconds: 160),
+            child: Text(
+              answered
+                  ? '${correct ? tr('Верно! ', 'Right! ') : tr('Не совсем. ', 'Not quite. ')}$why'
+                  : '',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                color: correct ? AppColors.kSuccess : AppColors.kDim,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

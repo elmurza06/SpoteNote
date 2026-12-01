@@ -19,19 +19,18 @@ class ListScreen extends StatelessWidget {
 
   // ── Actions ────────────────────────────────────────────────────────────────
 
+  /// Быстрое добавление: Enter добавляет пункт и оставляет поле для следующего.
   Future<void> _addItem(BuildContext context) async {
-    final text = await showTextInputSheet(
+    await showSpotSheet<void>(
       context,
-      title: tr('Новый пункт', 'New item'),
-      hint: tr('Что нужно сделать?', 'What needs doing?'),
-      confirmLabel: tr('Добавить', 'Add'),
+      builder: (_) => _AddItemsSheet(list: list),
     );
-    if (text != null) appState.addItem(list.id, text);
   }
 
   Future<void> _editList(BuildContext context) async {
     final result = await showListEditorSheet(context, initial: list);
     if (result == null) return;
+    final oldCategory = list.category;
     appState.renameList(
       list.id,
       result.name,
@@ -40,6 +39,9 @@ class ListScreen extends StatelessWidget {
       wifiPassword: result.password,
       icon: result.icon,
     );
+    if (oldCategory != result.category && context.mounted) {
+      await offerItemTypeConversion(context, list);
+    }
   }
 
   Future<void> _deleteList(BuildContext context) async {
@@ -70,9 +72,12 @@ class ListScreen extends StatelessWidget {
           icon: Icons.edit_rounded,
         ),
         SpotMenuItem(
-          value: 'share',
-          label: tr('Поделиться', 'Share'),
-          icon: Icons.ios_share_rounded,
+          value: 'copy_link',
+          label: tr('Скопировать ссылку метки', 'Copy tag link'),
+          subtitle: list.isNfcLinked && _s(list.nfcTagLabel).isNotEmpty
+              ? '${list.spotAddress} · ${_s(list.nfcTagLabel)}'
+              : list.spotAddress,
+          icon: Icons.link_rounded,
         ),
         if (list.isNfcLinked)
           SpotMenuItem(
@@ -92,9 +97,12 @@ class ListScreen extends StatelessWidget {
     switch (action) {
       case 'edit':
         await _editList(anchor);
-      case 'share':
-        await showShareSheet(anchor,
-            code: list.exportShareCode(), title: list.name);
+      case 'copy_link':
+        await Clipboard.setData(ClipboardData(text: list.spotAddress));
+        if (anchor.mounted) {
+          showSpotSnack(anchor, tr('Ссылка скопирована', 'Link copied'),
+              kind: SpotSnackKind.success);
+        }
       case 'unlink':
         await _unlinkNfc(anchor, list);
       case 'delete':
@@ -110,18 +118,18 @@ class ListScreen extends StatelessWidget {
       listenable: appState,
       builder: (context, _) {
         final items = list.items;
-        final bottomInset = MediaQuery.paddingOf(context).bottom;
         final isTodo = list.category == SpotCategory.todo;
         final todoItems = items.where((i) => i.isTodo).toList();
         final doneCount = todoItems.where((i) => i.done).length;
 
         return Scaffold(
           backgroundColor: AppColors.kBg,
+          bottomNavigationBar: _BottomActions(list: list),
           body: SafeArea(
             bottom: false,
             child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                  kScreenPadding, 8, kScreenPadding, 40 + bottomInset),
+              padding: const EdgeInsets.fromLTRB(
+                  kScreenPadding, 8, kScreenPadding, 24),
               children: [
                 // Шапка: назад · + · …
                 Row(
@@ -167,10 +175,8 @@ class ListScreen extends StatelessWidget {
                     if (list.isNfcLinked) const NfcStatusBadge(long: true),
                   ],
                 ),
-                const SizedBox(height: 20),
-                _NfcCard(list: list),
                 if (list.category == SpotCategory.wifi) ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 20),
                   _WifiCard(list: list),
                 ],
                 const SizedBox(height: 28),
@@ -227,6 +233,126 @@ class ListScreen extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Быстрое добавление пунктов (Enter → пункт добавлен, поле снова пустое)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _AddItemsSheet extends StatefulWidget {
+  const _AddItemsSheet({required this.list});
+  final ItemList list;
+
+  @override
+  State<_AddItemsSheet> createState() => _AddItemsSheetState();
+}
+
+class _AddItemsSheetState extends State<_AddItemsSheet> {
+  final TextEditingController _c = TextEditingController();
+  final List<String> _added = [];
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  (String, String) get _texts {
+    switch (widget.list.category) {
+      case SpotCategory.todo:
+        return (
+          tr('Новые задачи', 'New tasks'),
+          tr('Что нужно сделать?', 'What needs doing?'),
+        );
+      case SpotCategory.note:
+        return (
+          tr('Добавить в список', 'Add to list'),
+          tr('Например: молоко', 'E.g. milk'),
+        );
+      case SpotCategory.wifi:
+        return (
+          tr('Добавить заметку', 'Add a note'),
+          tr('Например: пароль меняется раз в месяц',
+              'E.g. the password changes monthly'),
+        );
+    }
+  }
+
+  void _add() {
+    final text = _c.text.trim();
+    if (text.isEmpty) return;
+    HapticFeedback.selectionClick();
+    appState.addItem(widget.list.id, text);
+    setState(() {
+      _added.add(text);
+      _c.clear();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (title, hint) = _texts;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SheetHeader(
+          title: title,
+          cancelLabel: tr('Готово', 'Done'),
+          actionLabel: tr('Добавить', 'Add'),
+          onAction: _c.text.trim().isEmpty ? null : _add,
+        ),
+        const SizedBox(height: 20),
+        SpotTextField(
+          controller: _c,
+          hint: hint,
+          autofocus: true,
+          large: true,
+          textInputAction: TextInputAction.send,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) => _add(),
+          // Enter не закрывает клавиатуру — можно вводить пункты подряд.
+          onEditingComplete: () {},
+        ),
+        const SizedBox(height: 10),
+        Text(
+          _added.isEmpty
+              ? tr('Enter — добавить и ввести следующий',
+                  'Enter adds it and starts the next one')
+              : tr('Добавлено: ${_added.length} · Enter — следующий',
+                  'Added: ${_added.length} · Enter for the next one'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 13, color: AppColors.kDim),
+        ),
+        if (_added.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final t in _added.reversed.take(6))
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: AppColors.kCard,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.kBorder, width: 1),
+                  ),
+                  child: Text(
+                    t,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 13, color: AppColors.kText),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // NFC: запись и отвязка
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -260,90 +386,34 @@ Future<void> _unlinkNfc(BuildContext context, ItemList list) async {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Карточка: ссылка на метке + кнопки NFC / Поделиться
+// Нижняя панель: «Записать на NFC» и «Поделиться» (всегда под рукой)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _NfcCard extends StatelessWidget {
-  const _NfcCard({required this.list});
+class _BottomActions extends StatelessWidget {
+  const _BottomActions({required this.list});
   final ItemList list;
-
-  Future<void> _copyAddress(BuildContext context) async {
-    await Clipboard.setData(ClipboardData(text: list.spotAddress));
-    if (!context.mounted) return;
-    showSpotSnack(context, tr('Ссылка скопирована', 'Link copied'),
-        kind: SpotSnackKind.success);
-  }
 
   @override
   Widget build(BuildContext context) {
-    final tag = _s(list.nfcTagLabel);
-
-    return SpotCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SectionLabel(tr('Ссылка на метке', 'Tag link')),
-          const SizedBox(height: 10),
-          Material(
-            color: AppColors.kSurfaceElevated,
-            borderRadius: BorderRadius.circular(16),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () => _copyAddress(context),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        list.spotAddress,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: kMonoFont,
-                          fontSize: 14,
-                          color: AppColors.kText,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Icon(Icons.copy_rounded,
-                        size: 16, color: AppColors.kDim),
-                    const SizedBox(width: 4),
-                    Text(
-                      tr('Копировать', 'Copy'),
-                      style:
-                          const TextStyle(fontSize: 13, color: AppColors.kDim),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (list.isNfcLinked && tag.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              '${tr('Метка', 'Tag')}: $tag',
-              style: const TextStyle(
-                fontFamily: kMonoFont,
-                fontSize: 12,
-                color: AppColors.kDim,
-              ),
-            ),
-          ],
-          const SizedBox(height: 14),
-          Row(
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.kBg,
+        border: Border(top: BorderSide(color: AppColors.kBorder, width: 1)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+              kScreenPadding, 12, kScreenPadding, 12),
+          child: Row(
             children: [
               Expanded(
                 child: SpotButton(
                   label: list.isNfcLinked
-                      ? tr('Переписать', 'Rewrite')
+                      ? tr('Переписать NFC', 'Rewrite NFC')
                       : tr('Записать на NFC', 'Write to NFC'),
                   icon: Icons.nfc_rounded,
-                  kind: list.isNfcLinked
-                      ? SpotButtonKind.secondary
-                      : SpotButtonKind.primary,
+                  kind: SpotButtonKind.primary,
                   onPressed: () => _writeNfc(context, list),
                 ),
               ),
@@ -361,7 +431,7 @@ class _NfcCard extends StatelessWidget {
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }

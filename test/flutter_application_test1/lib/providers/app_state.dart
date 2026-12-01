@@ -178,7 +178,8 @@ class AppState extends ChangeNotifier {
   List<ItemList> get nfcLinkedLists =>
       lists.where((l) => l.isNfcLinked).toList();
 
-  void addList(
+  /// Создаёт список и возвращает его (чтобы сразу открыть).
+  ItemList addList(
     String name,
     Object categoryOrBool, {
     SpotCategory? category,
@@ -207,6 +208,22 @@ class AppState extends ChangeNotifier {
       icon: icon,
     );
     lists.insert(0, list);
+    _commit(list);
+    return list;
+  }
+
+  /// Пункты [itemIds] становятся задачами с галочкой (isTodo = true)
+  /// или обычными пунктами без галочки (isTodo = false).
+  /// Нужно после смены типа списка «Список» ↔ «To-Do».
+  void setItemsTodo(Object listOrId, Iterable<String> itemIds, bool isTodo) {
+    final list = _resolveList(listOrId);
+    if (list == null) return;
+    final ids = itemIds.toSet();
+    for (final item in list.items) {
+      if (!ids.contains(item.id)) continue;
+      item.isTodo = isTodo;
+      if (!isTodo) item.done = false;
+    }
     _commit(list);
   }
 
@@ -269,18 +286,29 @@ class AppState extends ChangeNotifier {
     _commit(list);
   }
 
-  /// Импорт общего списка (функция Share List)
-  bool importSharedList(String shareCode) {
+  /// Импорт общего списка (функция Share List).
+  ///
+  /// ID списка сохраняется — он записан на NFC-метке, поэтому метка
+  /// открывает этот список на всех телефонах, куда им поделились.
+  /// Если список с таким ID уже есть (поделились повторно) — он обновляется.
+  /// Возвращает null, если код неверный, иначе — был ли список обновлён.
+  ImportResult? importSharedListDetailed(String shareCode) {
     final imported = ItemList.importFromShareCode(shareCode);
-    if (imported == null) return false;
-    imported.id = _uniqueId();
-    // Метка принадлежит другому человеку — у нас список не привязан.
-    imported.isNfcLinked = false;
-    imported.nfcTagLabel = null;
+    if (imported == null || imported.id.trim().isEmpty) return null;
+
+    final index = lists.indexWhere((l) => l.id == imported.id);
+    if (index >= 0) {
+      lists[index] = imported;
+      _commit(imported);
+      return ImportResult(imported, updated: true);
+    }
     lists.insert(0, imported);
     _commit(imported);
-    return true;
+    return ImportResult(imported, updated: false);
   }
+
+  bool importSharedList(String shareCode) =>
+      importSharedListDetailed(shareCode) != null;
 
   void addItem(Object listOrId, String text, [bool? isTodoOverride]) {
     final list = _resolveList(listOrId);
@@ -341,3 +369,12 @@ class AppState extends ChangeNotifier {
 }
 
 final appState = AppState();
+
+/// Результат импорта общего списка.
+class ImportResult {
+  ImportResult(this.list, {required this.updated});
+  final ItemList list;
+
+  /// true — список с таким ID уже был и его обновили.
+  final bool updated;
+}
