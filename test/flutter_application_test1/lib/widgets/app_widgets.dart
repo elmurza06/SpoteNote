@@ -1414,21 +1414,36 @@ Future<bool> showConfirmSheet(
 
 /// Открывает шторку записи. Возвращает подпись метки (например `NFC · 04A1B2C3`)
 /// после успешной записи, или null, если пользователь отменил.
+/// [wifiSsid] задан — пишется метка «Wi-Fi для гостей» (Android подключается сам).
 Future<String?> showNfcWriteSheet(
   BuildContext context, {
   required String address,
+  String? wifiSsid,
+  String? wifiPassword,
 }) {
   return showSpotSheet<String>(
     context,
-    builder: (_) => _NfcWriteSheet(address: address),
+    builder: (_) => _NfcWriteSheet(
+      address: address,
+      wifiSsid: wifiSsid,
+      wifiPassword: wifiPassword,
+    ),
   );
 }
 
 enum _WriteStage { checking, waiting, done, error, disabled, unsupported }
 
 class _NfcWriteSheet extends StatefulWidget {
-  const _NfcWriteSheet({required this.address});
+  const _NfcWriteSheet({
+    required this.address,
+    this.wifiSsid,
+    this.wifiPassword,
+  });
   final String address;
+  final String? wifiSsid;
+  final String? wifiPassword;
+
+  bool get isWifi => (wifiSsid ?? '').trim().isNotEmpty;
 
   @override
   State<_NfcWriteSheet> createState() => _NfcWriteSheetState();
@@ -1445,6 +1460,7 @@ class _NfcWriteSheetState extends State<_NfcWriteSheet>
   _WriteStage _stage = _WriteStage.checking;
   String _error = '';
   String _label = '';
+  bool _wifiOnly = false;
   Timer? _closeTimer;
 
   @override
@@ -1471,7 +1487,18 @@ class _NfcWriteSheetState extends State<_NfcWriteSheet>
     setState(() => _stage = _WriteStage.waiting);
     if (!_pulse.isAnimating) _pulse.repeat();
     try {
-      final tagId = await _nfc.writeLink(widget.address);
+      final String tagId;
+      if (widget.isWifi) {
+        final r = await _nfc.writeWifi(
+          uri: widget.address,
+          ssid: widget.wifiSsid!.trim(),
+          password: widget.wifiPassword ?? '',
+        );
+        tagId = r.tagId;
+        _wifiOnly = r.records == 1;
+      } else {
+        tagId = await _nfc.writeLink(widget.address);
+      }
       if (!mounted) return;
       _label = tagId.isEmpty ? 'NFC' : 'NFC · ${_shortId(tagId)}';
       _finish();
@@ -1528,12 +1555,23 @@ class _NfcWriteSheetState extends State<_NfcWriteSheet>
 
   (String, String) get _texts => switch (_stage) {
         _WriteStage.checking => (tr('Проверяем NFC…', 'Checking NFC…'), ''),
-        _WriteStage.waiting => (
-            tr('Запись на NFC-метку', 'Write to NFC tag'),
-            tr('Приложите метку к задней панели телефона и держите 1–2 секунды',
-                'Hold the tag to the back of your phone for 1–2 seconds'),
+        _WriteStage.waiting => widget.isWifi
+            ? (
+                tr('Метка «Wi-Fi для гостей»', 'Guest Wi-Fi tag'),
+                tr('Приложите метку и держите 1–2 секунды. Гости с Android подключатся к «${widget.wifiSsid}» без приложения.\n⚠️ Пароль на метке может прочитать любой — лучше используйте гостевую сеть.',
+                    'Hold the tag for 1–2 seconds. Android guests will join “${widget.wifiSsid}” without the app.\n⚠️ Anyone can read the password from the tag — prefer a guest network.'),
+              )
+            : (
+                tr('Запись на NFC-метку', 'Write to NFC tag'),
+                tr('Приложите метку к задней панели телефона и держите 1–2 секунды',
+                    'Hold the tag to the back of your phone for 1–2 seconds'),
+              ),
+        _WriteStage.done => (
+            tr('Метка записана', 'Tag written'),
+            _wifiOnly
+                ? '$_label · ${tr('метка маленькая: записан только Wi-Fi', 'small tag: Wi-Fi only')}'
+                : _label,
           ),
-        _WriteStage.done => (tr('Метка записана', 'Tag written'), _label),
         _WriteStage.error => (tr('Не получилось записать', 'Write failed'), _error),
         _WriteStage.disabled => (
             tr('NFC выключен', 'NFC is off'),

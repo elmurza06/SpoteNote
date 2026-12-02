@@ -92,11 +92,28 @@ class NfcService {
 
   /// Ждёт, пока пользователь приложит метку, и записывает на неё [uri].
   /// Возвращает ID метки (hex), например `04A1B2C3D4E5F6`.
-  Future<String> writeLink(String uri) async {
+  Future<String> writeLink(String uri) async =>
+      (await _write('startWrite', {'uri': uri})).tagId;
+
+  /// Метка «Wi-Fi для гостей»: Wi-Fi-запись (Android подключается без приложения)
+  /// + ссылка на список. На маленькой метке может поместиться только Wi-Fi.
+  Future<NfcWriteResult> writeWifi({
+    required String uri,
+    required String ssid,
+    required String password,
+  }) =>
+      _write('startWriteWifi',
+          {'uri': uri, 'ssid': ssid, 'password': password});
+
+  Future<NfcWriteResult> _write(String method, Map<String, String> args) async {
     if (!_isAndroid) throw NfcWriteException('nfc_unavailable', 'unsupported');
     try {
-      final tagId = await _channel.invokeMethod<String>('startWrite', {'uri': uri});
-      return tagId ?? '';
+      final raw = await _channel.invokeMethod<String>(method, args) ?? '';
+      final parts = raw.split('|');
+      return NfcWriteResult(
+        tagId: parts.first,
+        records: parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
+      );
     } on PlatformException catch (e) {
       throw NfcWriteException(e.code, e.message);
     } on MissingPluginException {
@@ -118,4 +135,13 @@ class NfcService {
       await _channel.invokeMethod<void>('openSettings');
     } catch (_) {}
   }
+}
+
+/// Результат записи метки.
+class NfcWriteResult {
+  const NfcWriteResult({required this.tagId, required this.records});
+  final String tagId;
+
+  /// Сколько записей поместилось на метку (для Wi-Fi: 1 — только Wi-Fi).
+  final int records;
 }

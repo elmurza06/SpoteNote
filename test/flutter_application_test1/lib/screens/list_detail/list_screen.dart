@@ -358,7 +358,14 @@ class _AddItemsSheetState extends State<_AddItemsSheet> {
 
 Future<void> _writeNfc(BuildContext context, ItemList list) async {
   final messenger = ScaffoldMessenger.of(context);
-  final label = await showNfcWriteSheet(context, address: list.spotAddress);
+  final isWifi = list.category == SpotCategory.wifi &&
+      (list.wifiSsid ?? '').trim().isNotEmpty;
+  final label = await showNfcWriteSheet(
+    context,
+    address: list.spotAddress,
+    wifiSsid: isWifi ? list.wifiSsid : null,
+    wifiPassword: isWifi ? list.wifiPassword : null,
+  );
   if (label == null) return;
   appState.bindNfcTag(list.id, label);
   showSpotSnackOn(

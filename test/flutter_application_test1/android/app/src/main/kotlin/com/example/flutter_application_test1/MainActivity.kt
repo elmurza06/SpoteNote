@@ -26,7 +26,8 @@ import io.flutter.plugin.common.MethodChannel
  * - Если приложение закрыто, Android сам открывает его по метке
  *   (intent-filter NDEF_DISCOVERED + Android Application Record).
  *
- * Методы для Dart: getStatus, getInitialLink, startWrite(uri), cancelWrite, openSettings.
+ * Методы для Dart: getStatus, getInitialLink, startWrite(uri),
+ * startWriteWifi(uri, ssid, password), cancelWrite, openSettings.
  * События в Dart: onTap({link}) — касание метки или открытие по ссылке.
  */
 class MainActivity : FlutterActivity(), NfcAdapter.ReaderCallback {
@@ -38,9 +39,13 @@ class MainActivity : FlutterActivity(), NfcAdapter.ReaderCallback {
     /** Ссылка, по которой приложение было запущено (холодный старт от метки). */
     private var initialLink: String? = null
 
-    /** Если не null — следующая приложенная метка будет записана этой ссылкой. */
+    /**
+     * Если не null — следующая приложенная метка будет записана.
+     * Варианты сообщения от «полного» к «минимальному»: пишется первый,
+     * который помещается в память метки (NTAG213 ≈ 137 байт).
+     */
     @Volatile
-    private var pendingWriteUri: String? = null
+    private var pendingMessages: List<NdefMessage>? = null
     private var pendingWriteResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,7 +77,25 @@ class MainActivity : FlutterActivity(), NfcAdapter.ReaderCallback {
                             // Отменяем предыдущую незавершённую запись, если была.
                             finishWrite { it.error("cancelled", "Replaced by a new write", null) }
                             pendingWriteResult = result
-                            pendingWriteUri = uri
+                            pendingMessages = linkMessages(uri)
+                        }
+                    }
+                }
+
+                // Метка «Wi-Fi для гостей»: Android подключается к сети без приложения.
+                "startWriteWifi" -> {
+                    val uri = call.argument<String>("uri")
+                    val ssid = call.argument<String>("ssid")
+                    val password = call.argument<String>("password") ?: ""
+                    when {
+                        uri.isNullOrBlank() || ssid.isNullOrBlank() ->
+                            result.error("bad_args", "uri and ssid are required", null)
+                        status() != "enabled" ->
+                            result.error("nfc_unavailable", status(), null)
+                        else -> {
+                            finishWrite { it.error("cancelled", "Replaced by a new write", null) }
+                            pendingWriteResult = result
+                            pendingMessages = wifiMessages(uri, ssid, password)
                         }
                     }
                 }
@@ -106,9 +129,9 @@ class MainActivity : FlutterActivity(), NfcAdapter.ReaderCallback {
                 this,
                 this,
                 NfcAdapter.FLAG_READER_NFC_A or
-                        NfcAdapter.FLAG_READER_NFC_B or
-                        NfcAdapter.FLAG_READER_NFC_F or
-                        NfcAdapter.FLAG_READER_NFC_V,
+                    NfcAdapter.FLAG_READER_NFC_B or
+                    NfcAdapter.FLAG_READER_NFC_F or
+                    NfcAdapter.FLAG_READER_NFC_V,
                 null,
             )
         } catch (ignored: Exception) {
@@ -133,14 +156,15 @@ class MainActivity : FlutterActivity(), NfcAdapter.ReaderCallback {
 
     /** Вызывается в фоновом потоке, когда к телефону приложили метку (reader mode). */
     override fun onTagDiscovered(tag: Tag) {
-        val uri = pendingWriteUri
-        if (uri != null) {
-            val error = writeTag(tag, uri)
+        val messages = pendingMessages
+        if (messages != null) {
+            val (error, written) = writeTag(tag, messages)
             val tagId = tag.id?.joinToString("") { "%02X".format(it) } ?: ""
             mainHandler.post {
                 finishWrite { result ->
                     if (error == null) {
-                        result.success(tagId)
+                        // tagId|число записей на метке (для Wi-Fi: 3 — всё, 1 — только Wi-Fi)
+                        result.success("$tagId|${written?.records?.size ?: 0}")
                     } else {
                         result.error(error.first, error.second, null)
                     }
@@ -173,49 +197,95 @@ class MainActivity : FlutterActivity(), NfcAdapter.ReaderCallback {
     private fun finishWrite(block: (MethodChannel.Result) -> Unit) {
         val result = pendingWriteResult
         pendingWriteResult = null
-        pendingWriteUri = null
+        pendingMessages = null
         if (result != null) block(result)
     }
 
-    /** Сообщение на метке: ссылка на список + запись «открыть приложение SpotNote». */
-    private fun buildMessage(uri: String): NdefMessage = NdefMessage(
-        arrayOf(
-            NdefRecord.createUri(uri),
-            NdefRecord.createApplicationRecord(packageName),
-        ),
+    /** Обычная метка: ссылка на список + «открыть приложение SpotNote». */
+    private fun linkMessages(uri: String): List<NdefMessage> = listOf(
+        NdefMessage(arrayOf(NdefRecord.createUri(uri), NdefRecord.createApplicationRecord(packageName))),
+        NdefMessage(arrayOf(NdefRecord.createUri(uri))),
     )
 
-    /** Возвращает null при успехе или пару (код ошибки, описание). */
-    private fun writeTag(tag: Tag, uri: String): Pair<String, String>? {
-        val message = buildMessage(uri)
+    /**
+     * Метка Wi-Fi: 1) Wi-Fi-запись (стандарт Wi-Fi Alliance, Android подключается сам,
+     * без приложения), 2) ссылка на список, 3) запись приложения.
+     * Android обрабатывает Wi-Fi-запись раньше остальных. Если всё не помещается —
+     * пишем меньше записей, Wi-Fi остаётся всегда.
+     */
+    private fun wifiMessages(uri: String, ssid: String, password: String): List<NdefMessage> {
+        val wifi = NdefRecord.createMime("application/vnd.wfa.wsc", wifiPayload(ssid, password))
+        val link = NdefRecord.createUri(uri)
+        val aar = NdefRecord.createApplicationRecord(packageName)
+        return listOf(
+            NdefMessage(arrayOf(wifi, link, aar)),
+            NdefMessage(arrayOf(wifi, link)),
+            NdefMessage(arrayOf(wifi)),
+        )
+    }
+
+    /** Wi-Fi Simple Configuration «Configuration Token» (TLV, big-endian). */
+    private fun wifiPayload(ssid: String, password: String): ByteArray {
+        fun tlv(out: java.io.ByteArrayOutputStream, type: Int, value: ByteArray) {
+            out.write((type shr 8) and 0xFF); out.write(type and 0xFF)
+            out.write((value.size shr 8) and 0xFF); out.write(value.size and 0xFF)
+            out.write(value)
+        }
+        fun u16(v: Int) = byteArrayOf(((v shr 8) and 0xFF).toByte(), (v and 0xFF).toByte())
+
+        val open = password.isEmpty()
+        val credential = java.io.ByteArrayOutputStream()
+        tlv(credential, 0x1026, byteArrayOf(1))                               // Network Index
+        tlv(credential, 0x1045, ssid.toByteArray(Charsets.UTF_8))            // SSID
+        tlv(credential, 0x1003, u16(if (open) 0x0001 else 0x0020))           // Auth: Open / WPA2-Personal
+        tlv(credential, 0x100F, u16(if (open) 0x0001 else 0x0008))           // Encryption: None / AES
+        if (!open) tlv(credential, 0x1027, password.toByteArray(Charsets.UTF_8)) // Network Key
+        tlv(credential, 0x1020, ByteArray(6) { 0xFF.toByte() })              // MAC: any
+
+        val out = java.io.ByteArrayOutputStream()
+        tlv(out, 0x104A, byteArrayOf(0x10))                                  // Version 1.0
+        tlv(out, 0x100E, credential.toByteArray())                           // Credential
+        return out.toByteArray()
+    }
+
+    /**
+     * Пишет первый вариант сообщения, который помещается на метку.
+     * Возвращает (ошибка или null, записанное сообщение).
+     */
+    private fun writeTag(tag: Tag, candidates: List<NdefMessage>): Pair<Pair<String, String>?, NdefMessage?> {
         try {
             val ndef = Ndef.get(tag)
             if (ndef != null) {
                 ndef.connect()
                 try {
-                    if (!ndef.isWritable) return "read_only" to "Tag is read-only"
-                    if (ndef.maxSize < message.byteArrayLength) {
-                        return "too_small" to "Tag holds ${ndef.maxSize} bytes, need ${message.byteArrayLength}"
-                    }
+                    if (!ndef.isWritable) return ("read_only" to "Tag is read-only") to null
+                    val message = candidates.firstOrNull { it.byteArrayLength <= ndef.maxSize }
+                        ?: return ("too_small" to "Tag holds ${ndef.maxSize} bytes, need ${candidates.last().byteArrayLength}") to null
                     ndef.writeNdefMessage(message)
+                    return null to message
                 } finally {
                     try { ndef.close() } catch (ignored: Exception) {}
                 }
-                return null
             }
 
             // Новая, ещё не размеченная метка — форматируем её сразу с нашим сообщением.
             val formatable = NdefFormatable.get(tag)
-                ?: return "not_ndef" to "Tag does not support NDEF"
-            formatable.connect()
-            try {
-                formatable.format(message)
-            } finally {
-                try { formatable.close() } catch (ignored: Exception) {}
+                ?: return ("not_ndef" to "Tag does not support NDEF") to null
+            var lastError: Exception? = null
+            for (message in candidates) {
+                try {
+                    formatable.connect()
+                    formatable.format(message)
+                    return null to message
+                } catch (e: Exception) {
+                    lastError = e
+                } finally {
+                    try { formatable.close() } catch (ignored: Exception) {}
+                }
             }
-            return null
+            return ("io_error" to (lastError?.message ?: "format failed")) to null
         } catch (e: Exception) {
-            return "io_error" to (e.message ?: e.javaClass.simpleName)
+            return ("io_error" to (e.message ?: e.javaClass.simpleName)) to null
         }
     }
 
