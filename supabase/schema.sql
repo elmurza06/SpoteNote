@@ -33,6 +33,9 @@ grant execute on function public.random_slug(int) to anon, authenticated;
 -- ---------------------------------------------------------------------------
 -- 2. Таблица pages
 -- ---------------------------------------------------------------------------
+-- slug: приложение может прислать свой (8 символов [a-z0-9], любые буквы и цифры)
+-- или не присылать — тогда сработает default random_slug(). Совпадение slug → 409 (unique).
+-- Лимиты длины — защита базы; в приложении поля лучше ограничить сильнее (maxLength).
 create table if not exists public.pages (
   id         uuid primary key default gen_random_uuid(),
   slug       text not null unique default public.random_slug(8)
@@ -40,8 +43,8 @@ create table if not exists public.pages (
   owner_id   uuid null references auth.users (id) on delete set null,
   format     text not null default 'card'
              check (format in ('card', 'links', 'list', 'gallery', 'video', 'wifi')),
-  title      text check (char_length(title) <= 200),
-  body       text check (char_length(body) <= 5000),
+  title      text check (char_length(title) <= 500),
+  body       text check (char_length(body) <= 10000),
   image_url  text check (image_url is null or image_url ~ '^https://'),
   created_at timestamptz not null default now()
 );

@@ -6,6 +6,12 @@ import { getPage, safeImageUrl } from "@/lib/pages";
 // после касания метки открытка приходит из кеша, без похода в базу.
 export const revalidate = 60;
 
+// Пустой список = ни одна страница не собирается заранее, каждая кешируется (ISR)
+// при первом открытии. Неизвестный slug тоже кешируется как 404 на ту же минуту.
+export async function generateStaticParams() {
+  return [];
+}
+
 type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
