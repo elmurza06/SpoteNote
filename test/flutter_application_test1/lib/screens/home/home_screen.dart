@@ -8,6 +8,7 @@ import '../../models/item_model.dart';
 import '../../providers/app_state.dart';
 import '../../services/nfc_service.dart';
 import '../../widgets/app_widgets.dart';
+import '../card/new_card_screen.dart';
 import '../list_detail/list_screen.dart';
 
 /// Алиас для совместимости с main.dart
@@ -169,6 +170,12 @@ class _HomeScreenState extends State<HomeScreen> {
           icon: Icons.add_box_rounded,
         ),
         SpotMenuItem(
+          value: 'card',
+          label: tr('Новая открытка', 'New card'),
+          subtitle: tr('Страница по ссылке: метка или QR', 'Web page via tag or QR'),
+          icon: Icons.card_giftcard_rounded,
+        ),
+        SpotMenuItem(
           value: 'import',
           label: tr('Импорт по коду', 'Import by code'),
           subtitle: tr('Список от другого человека', 'A list from someone else'),
@@ -191,6 +198,10 @@ class _HomeScreenState extends State<HomeScreen> {
     switch (action) {
       case 'new':
         await _createList();
+      case 'card':
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const NewCardScreen()),
+        );
       case 'import':
         await _importByCode();
       case 'nfc':
@@ -265,6 +276,13 @@ class _HomeScreenState extends State<HomeScreen> {
   void _handleNfcTap(String? raw) {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
+
+    // v2: на метке веб-ссылка (открытка) — открываем её в браузере.
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+      NfcService.instance.openUrl(trimmed);
+      return;
+    }
 
     if (raw == null || ItemList.idFromLink(raw) == null) {
       showSpotSnackOn(

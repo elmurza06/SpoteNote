@@ -27,7 +27,7 @@ import io.flutter.plugin.common.MethodChannel
  *   (intent-filter NDEF_DISCOVERED + Android Application Record).
  *
  * Методы для Dart: getStatus, getInitialLink, startWrite(uri),
- * startWriteWifi(uri, ssid, password), cancelWrite, openSettings.
+ * startWriteWifi(uri, ssid, password), cancelWrite, openUrl(url), openSettings.
  * События в Dart: onTap({link}) — касание метки или открытие по ссылке.
  */
 class MainActivity : FlutterActivity(), NfcAdapter.ReaderCallback {
@@ -103,6 +103,24 @@ class MainActivity : FlutterActivity(), NfcAdapter.ReaderCallback {
                 "cancelWrite" -> {
                     finishWrite { it.error("cancelled", "Cancelled by user", null) }
                     result.success(null)
+                }
+
+                // v2: открыть веб-ссылку с метки-открытки в браузере.
+                "openUrl" -> {
+                    val url = call.argument<String>("url")
+                    if (url.isNullOrBlank() || !isWebLink(url)) {
+                        result.error("bad_args", "http(s) url is required", null)
+                    } else {
+                        try {
+                            startActivity(
+                                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                            )
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.error("no_browser", e.message, null)
+                        }
+                    }
                 }
 
                 "openSettings" -> {
@@ -201,11 +219,23 @@ class MainActivity : FlutterActivity(), NfcAdapter.ReaderCallback {
         if (result != null) block(result)
     }
 
-    /** Обычная метка: ссылка на список + «открыть приложение SpotNote». */
-    private fun linkMessages(uri: String): List<NdefMessage> = listOf(
-        NdefMessage(arrayOf(NdefRecord.createUri(uri), NdefRecord.createApplicationRecord(packageName))),
-        NdefMessage(arrayOf(NdefRecord.createUri(uri))),
-    )
+    /**
+     * Обычная метка: ссылка на список + «открыть приложение SpotNote».
+     * Веб-ссылка (открытка v2, `https://…/p/<slug>`): только ссылка, без записи
+     * приложения — иначе Android открыл бы SpotNote вместо браузера.
+     */
+    private fun linkMessages(uri: String): List<NdefMessage> =
+        if (isWebLink(uri)) {
+            listOf(NdefMessage(arrayOf(NdefRecord.createUri(uri))))
+        } else {
+            listOf(
+                NdefMessage(arrayOf(NdefRecord.createUri(uri), NdefRecord.createApplicationRecord(packageName))),
+                NdefMessage(arrayOf(NdefRecord.createUri(uri))),
+            )
+        }
+
+    private fun isWebLink(uri: String): Boolean =
+        uri.startsWith("https://", ignoreCase = true) || uri.startsWith("http://", ignoreCase = true)
 
     /**
      * Метка Wi-Fi: 1) Wi-Fi-запись (стандарт Wi-Fi Alliance, Android подключается сам,
