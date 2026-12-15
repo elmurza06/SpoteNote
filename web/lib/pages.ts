@@ -14,16 +14,29 @@ const SLUG_RE = /^[a-z0-9]{8}$/;
 
 let client: SupabaseClient | null = null;
 
+/**
+ * Только https://<ref>.supabase.co, без пути. supabase-js сам дописывает /rest/v1,
+ * поэтому скопированный «RESTful endpoint» (…/rest/v1/) или адрес со слэшем в конце
+ * давали двойной путь и ответ «Invalid path specified in request URL».
+ */
+function projectOrigin(raw: string): string {
+  try {
+    return new URL(raw).origin;
+  } catch {
+    throw new Error("NEXT_PUBLIC_SUPABASE_URL — не URL (нужно https://<project-ref>.supabase.co)");
+  }
+}
+
 function supabase(): SupabaseClient {
   if (client) return client;
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) {
+  const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (!rawUrl || !key) {
     throw new Error(
       "NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY не заданы (см. web/.env.example)",
     );
   }
-  client = createClient(url, key, {
+  client = createClient(projectOrigin(rawUrl), key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   return client;
