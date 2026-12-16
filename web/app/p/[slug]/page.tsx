@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Footer } from "@/components/Footer";
-import { Photo } from "@/components/Photo";
-import { formatDate, getPage, safeImageUrl } from "@/lib/pages";
+import { CardView, FORMAT_LABEL } from "@/components/CardView";
+import { WifiView } from "@/components/WifiView";
+import { getPage, safeImageUrl } from "@/lib/pages";
+import { parseWifi } from "@/lib/wifi";
 
 // Страница кешируется на CDN Vercel и обновляется не чаще раза в минуту:
-// после касания метки открытка приходит из кеша, без похода в базу.
+// после касания метки страница приходит из кеша, без похода в базу.
 export const revalidate = 60;
 
 // Пустой список = ни одна страница не собирается заранее, каждая кешируется (ISR)
@@ -14,15 +15,6 @@ export async function generateStaticParams() {
   return [];
 }
 
-const FORMAT_LABEL: Record<string, string> = {
-  card: "Открытка",
-  wifi: "Wi-Fi",
-  list: "Список",
-  links: "Ссылки",
-  gallery: "Галерея",
-  video: "Видео",
-};
-
 type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -30,6 +22,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const page = await getPage(slug);
   if (!page) return { title: "Такой страницы нет · SpotNote" };
   const title = page.title?.trim() || FORMAT_LABEL[page.format] || "SpotNote";
+  // Wi-Fi: в превью ссылки (мессенджеры) не должно попасть ничего из data, особенно пароль.
+  if (page.format === "wifi") {
+    return {
+      title: `${title} · SpotNote`,
+      description: "Подключение к Wi-Fi",
+      robots: { index: false, follow: false },
+      openGraph: { title, description: "Подключение к Wi-Fi" },
+    };
+  }
   const image = safeImageUrl(page.image_url);
   return {
     title: `${title} · SpotNote`,
@@ -39,34 +40,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-// D1 · 1 Основное / 2 Без фото / 3 Длинный текст. Wi-Fi и список (F2, F3) пока
-// показываются так же — только заголовок и текст; data (пароль) здесь не выводится.
-export default async function CardPage({ params }: Props) {
+export default async function SpotPage({ params }: Props) {
   const { slug } = await params;
   const page = await getPage(slug);
   if (!page) notFound();
 
-  const image = safeImageUrl(page.image_url);
-  const title = page.title?.trim();
-  const body = page.body?.trim() ? page.body : null;
-  const date = formatDate(page.created_at);
-
-  return (
-    <main className="wrap">
-      <article className={image ? "card" : "card card--centered"}>
-        {image && <Photo src={image} alt={title ?? ""} />}
-        <div className={image ? "content" : "content content--no-photo"}>
-          <p className="label">{FORMAT_LABEL[page.format] ?? "SpotNote"}</p>
-          {title && <h1 className="title">{title}</h1>}
-          {body && <p className="body">{body}</p>}
-          {date && (
-            <p className="meta">
-              <time dateTime={page.created_at}>{date}</time>
-            </p>
-          )}
-        </div>
-      </article>
-      <Footer />
-    </main>
-  );
+  if (page.format === "wifi") {
+    const wifi = parseWifi(page.data);
+    if (wifi) return <WifiView title={page.title} wifi={wifi} />;
+  }
+  // card; list — до F3; wifi без ssid — как открытка (заголовок и текст, без data).
+  return <CardView page={page} />;
 }
