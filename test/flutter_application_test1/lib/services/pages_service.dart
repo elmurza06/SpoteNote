@@ -117,6 +117,57 @@ class PagesService {
     throw PagesException(409, 'Не удалось подобрать свободный slug');
   }
 
+  /// Онлайн-список (M3): страница + начальные пункты одной транзакцией —
+  /// `POST /rest/v1/rpc/create_list` (контракт B1).
+  /// Пустые пункты база отбрасывает, максимум 200.
+  Future<PublishedPage> createList({
+    required String title,
+    required List<String> items,
+    required bool allowGuestEdit,
+  }) async {
+    if (!Env.isConfigured) {
+      throw PagesException(0, 'Не заданы ключи: ${Env.missing.join(', ')}');
+    }
+    final clean = [
+      for (final i in items)
+        if (i.trim().isNotEmpty) i.trim()
+    ];
+    if (clean.length > 200) {
+      throw PagesException(0, 'Не больше 200 пунктов');
+    }
+    final uri = Uri.parse('${Env.supabase}/rest/v1/rpc/create_list');
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final slug = newSlug();
+      final res = await _send(
+        'POST',
+        uri,
+        utf8.encode(jsonEncode({
+          'p_title': title,
+          'p_items': clean,
+          'p_allow_guest_edit': allowGuestEdit,
+          'p_slug': slug,
+        })),
+        {..._auth, 'Content-Type': 'application/json'},
+      );
+      if (res.status == 409) continue;
+      if (res.status < 200 || res.status >= 300) {
+        throw PagesException(res.status, 'Создание списка: ${res.body}');
+      }
+      // Ответ: [{ "id": "…", "slug": "…" }] — берём slug из базы, если есть.
+      var finalSlug = slug;
+      try {
+        final decoded = jsonDecode(res.body);
+        final row = decoded is List && decoded.isNotEmpty ? decoded.first : decoded;
+        if (row is Map && row['slug'] is String) finalSlug = row['slug'] as String;
+      } on FormatException {
+        // тело не JSON — оставляем свой slug
+      }
+      return PublishedPage(
+          format: PageFormat.list, slug: finalSlug, url: Env.pageUrl(finalSlug));
+    }
+    throw PagesException(409, 'Не удалось подобрать свободный slug');
+  }
+
   /// Загружает фото в бакет `media`, возвращает публичную ссылку.
   Future<String> _uploadImage(File file, String name) async {
     final ext = _extension(file.path);

@@ -12,6 +12,7 @@ import '../../models/page_format.dart';
 import '../card/new_card_screen.dart';
 import '../list_detail/list_screen.dart';
 import '../pages/format_picker_sheet.dart';
+import '../live_list/new_live_list_screen.dart';
 import '../wifi/new_wifi_screen.dart';
 
 /// Алиас для совместимости с main.dart
@@ -101,8 +102,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final Widget editor = switch (format) {
       PageFormat.card => const NewCardScreen(),
       PageFormat.wifi => const NewWifiScreen(),
-      // M3: свой редактор. Пока недоступен в шторке выбора.
-      PageFormat.list => const NewCardScreen(),
+      PageFormat.list => const NewLiveListScreen(),
     };
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => editor),

@@ -18,10 +18,5 @@ enum PageFormat {
       };
 
   /// Формат уже можно создать в приложении.
-  /// Онлайн-список — задача M3.
-  bool get available => switch (this) {
-        PageFormat.card => true,
-        PageFormat.wifi => true,
-        PageFormat.list => false,
-      };
+  bool get available => true;
 }
