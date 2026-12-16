@@ -332,3 +332,227 @@ p {
 .home .state__text {
   margin-top: 12px;
 }
+
+/* ===================== Wi-Fi (D2) ===================== */
+.wrap--wifi {
+  gap: 16px;
+  padding-top: max(28px, env(safe-area-inset-top));
+}
+
+.wrap--wifi .footer {
+  padding-top: 16px; /* gap 16 + 16 = отступ 32 из макета */
+}
+
+.wifi-header {
+  padding: 0 4px 8px;
+}
+
+.icon-circle--success {
+  width: 56px;
+  height: 56px;
+  background: rgb(52 199 89 / 0.12);
+  border: 1.5px solid rgb(52 199 89 / 0.5);
+  color: var(--success);
+}
+
+.wifi-header__label {
+  margin-top: 20px;
+}
+
+.wifi-header__title {
+  margin-top: 6px;
+}
+
+.wifi-creds {
+  padding: 20px;
+}
+
+.wifi-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wifi-row__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mono-value {
+  font-family: var(--mono);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.divider {
+  margin: 16px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.badge {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--dim);
+  background: var(--elevated);
+  border-radius: 8px;
+  padding: 3px 8px;
+}
+
+.wifi-copy {
+  margin-top: 24px;
+}
+
+.wifi-open-note {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--dim);
+}
+
+.wifi-open-note svg {
+  flex: none;
+}
+
+.wifi-qr {
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.qr-box {
+  flex: none;
+  width: 132px;
+  height: 132px;
+  border-radius: 20px;
+  background: var(--white);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qr-box svg {
+  width: 108px;
+  height: 108px;
+  display: block;
+}
+
+.wifi-qr__title {
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.wifi-qr__text {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+}
+
+.steps {
+  padding: 16px 4px 0;
+}
+
+.steps__list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.step__num {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--elevated);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* Снэкбар: плавающий, без тени, появление снизу 160 мс */
+.snackbar-slot {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left));
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  max-width: 448px;
+  margin: 0 auto;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.snackbar {
+  height: 56px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  font-size: 15px;
+  font-weight: 500;
+  animation: snack-in 160ms ease-out;
+}
+
+.snackbar__icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.snackbar__icon--ok {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--success);
+  color: var(--bg);
+}
+
+.snackbar__icon--warn {
+  color: var(--warning);
+}
+
+@keyframes snack-in {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snackbar {
+    animation: none;
+  }
+}
