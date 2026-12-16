@@ -556,3 +556,426 @@ p {
     animation: none;
   }
 }
+
+/* ===================== Онлайн-список (D3) ===================== */
+.wrap--list {
+  gap: 16px;
+  padding-top: max(28px, env(safe-area-inset-top));
+}
+
+.wrap--list .footer {
+  padding-top: 16px;
+}
+
+.list-header {
+  padding: 0 4px;
+}
+
+.list-header__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.list-header__title {
+  margin-top: 8px;
+}
+
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 20px;
+  background: rgb(52 199 89 / 0.12);
+  border: 1px solid rgb(52 199 89 / 0.27);
+  color: var(--success);
+  font-size: 12px;
+  line-height: 14px;
+  font-weight: 600;
+}
+
+.live-badge__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: live-pulse 1.6s ease-in-out infinite alternate;
+}
+
+.live-badge--off {
+  background: var(--elevated);
+  border-color: var(--elevated);
+  color: var(--dim);
+}
+
+@keyframes live-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.4;
+  }
+}
+
+.participants {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+}
+
+.avatars {
+  display: flex;
+  padding-left: 8px;
+}
+
+.avatar {
+  width: 26px;
+  height: 26px;
+  margin-left: -8px;
+  border-radius: 50%;
+  background: var(--elevated);
+  border: 2px solid var(--bg);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Поле добавления */
+.composer {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.composer__row {
+  display: flex;
+  gap: 10px;
+}
+
+.field {
+  height: 56px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-field);
+  color: var(--dim);
+  cursor: text;
+}
+
+.field:focus-within {
+  border: 1.5px solid var(--text);
+  padding: 0 15.5px;
+  color: var(--text);
+}
+
+.field svg {
+  flex: none;
+}
+
+.field > .field__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.field--pill {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  border-radius: 999px;
+}
+
+.field__input {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  caret-color: var(--text);
+  font: inherit;
+  font-size: 16px; /* ≥ 16 — iPhone не зумит поле */
+}
+
+.field__input--big {
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.field__input::placeholder {
+  color: var(--dim);
+  opacity: 1;
+}
+
+.field-error {
+  margin: -4px 4px 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--danger);
+}
+
+.btn--48 {
+  margin-top: 0;
+  width: auto;
+  height: 48px;
+  padding: 0 20px;
+  flex: none;
+}
+
+.btn--primary:disabled {
+  background: var(--elevated);
+  color: var(--dim);
+  cursor: default;
+}
+
+.readonly-note {
+  padding: 4px 4px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+}
+
+.readonly-note svg {
+  flex: none;
+}
+
+/* Пункты */
+.items {
+  padding: 16px 0 4px;
+}
+
+.progress {
+  padding: 0 18px 12px;
+}
+
+.progress__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.progress__count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.progress__hint {
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.progress__bar {
+  margin-top: 8px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--elevated);
+  overflow: hidden;
+}
+
+.progress__fill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--white);
+  transition: width 160ms ease-out;
+}
+
+.items--all-done .progress__count {
+  color: var(--success);
+}
+
+.items--all-done .progress__fill {
+  background: var(--success);
+}
+
+.item-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.item {
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 14px 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  transition: background 600ms ease-out, opacity 160ms ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.item--tappable {
+  cursor: pointer;
+}
+
+.item--tappable:active {
+  background: rgb(255 255 255 / 0.04);
+}
+
+/* Подсветка включается сразу, а гаснет плавно (transition 600 мс берётся из .item при снятии класса). */
+.item--new {
+  background: rgb(52 199 89 / 0.06);
+  transition: opacity 160ms ease-out;
+}
+
+.item--pending {
+  opacity: 0.6;
+}
+
+.item--enter {
+  animation: item-in 200ms ease-out;
+}
+
+@keyframes item-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.check {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  border: 1.6px solid var(--dim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--bg);
+  transition: background 160ms ease-out, border-color 160ms ease-out;
+}
+
+.item--done .check {
+  background: var(--white);
+  border-color: var(--white);
+}
+
+.item__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.item__text {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  transition: color 160ms ease-out;
+}
+
+.item--done .item__text {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+
+.item__meta {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.item__when--fresh {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+/* Пусто */
+.empty {
+  padding: 32px 24px 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.empty__icon {
+  color: var(--dim);
+}
+
+.empty__title {
+  margin-top: 16px;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.empty__text {
+  margin-top: 6px;
+  max-width: 280px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+}
+
+/* Снэкбар ошибки с действием */
+.snackbar-slot .snackbar {
+  pointer-events: auto;
+}
+
+.snackbar__icon--error {
+  color: var(--danger);
+}
+
+.snackbar__text {
+  flex: 1;
+}
+
+.snackbar__action {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 8px 0 8px 8px;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-badge__dot,
+  .item--enter {
+    animation: none;
+  }
+}

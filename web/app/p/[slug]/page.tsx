@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CardView, FORMAT_LABEL } from "@/components/CardView";
+import { ListView } from "@/components/ListView";
 import { WifiView } from "@/components/WifiView";
 import { getPage, safeImageUrl } from "@/lib/pages";
 import { parseWifi } from "@/lib/wifi";
@@ -31,6 +32,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       openGraph: { title, description: "Подключение к Wi-Fi" },
     };
   }
+  if (page.format === "list") {
+    const description = "Общий список — откройте и добавьте свой пункт";
+    return {
+      title: `${title} · SpotNote`,
+      description,
+      robots: { index: false, follow: false },
+      openGraph: { title, description },
+    };
+  }
   const image = safeImageUrl(page.image_url);
   return {
     title: `${title} · SpotNote`,
@@ -49,6 +59,9 @@ export default async function SpotPage({ params }: Props) {
     const wifi = parseWifi(page.data);
     if (wifi) return <WifiView title={page.title} wifi={wifi} />;
   }
-  // card; list — до F3; wifi без ssid — как открытка (заголовок и текст, без data).
+  if (page.format === "list" && page.id) {
+    return <ListView page={{ ...page, id: page.id }} />;
+  }
+  // card; wifi без ssid и list без id (схема B1 не запущена) — как открытка.
   return <CardView page={page} />;
 }
