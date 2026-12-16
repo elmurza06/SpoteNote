@@ -1,10 +1,23 @@
-/* Монохромная тёмная тема в духе приложения («Young honey»): чёрный фон, карточки с радиусом 22. */
+/* SpotNote web — дизайн-гайдлайн «Young honey» §8 + макеты D1 (vault → design/). */
 :root {
-  --bg: #000;
+  --bg: #0e0e10;
   --card: #1c1c1e;
-  --text: #fff;
-  --muted: #8e8e93;
-  --radius: 22px;
+  --elevated: #2c2c2e;
+  --border: #2a2a2d;
+  --text: #f5f5f7;
+  --dim: #8e8e93;
+  --icon-neutral: #e5e5ea;
+  --white: #ffffff;
+  --success: #34c759;
+  --warning: #ffd60a;
+  --danger: #ff453a;
+  --r-card: 22px;
+  --r-field: 20px;
+  --r-sheet: 32px;
+  --pad: 20px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", monospace;
   color-scheme: dark;
 }
 
@@ -18,105 +31,304 @@ body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial,
-    sans-serif;
+  font-family: var(--font);
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
 }
 
+h1,
+p {
+  margin: 0;
+}
+
+/* ---------- Каркас: колонка ≤ 480, подвал всегда внизу ---------- */
 .wrap {
-  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
   max-width: 480px;
   margin: 0 auto;
-  padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 24px;
 }
 
-.center {
+.footer {
+  margin-top: auto;
+  display: flex;
   justify-content: center;
-  align-items: center;
-  text-align: center;
 }
 
+.footer__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* ---------- Карточка (SpotCard) ---------- */
 .card {
   background: var(--card);
-  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
   overflow: hidden;
 }
 
+/* Без фото и состояния — по центру между верхом и подвалом (два auto-отступа делят место). */
+.card--centered,
+.card--state {
+  margin-top: auto;
+}
+
 .photo {
+  aspect-ratio: 4 / 5;
+  max-height: 70svh;
+  width: 100%;
+  background: var(--elevated);
+}
+
+.photo__img {
   display: block;
   width: 100%;
-  height: auto;
-  max-height: 70dvh;
+  height: 100%;
   object-fit: cover;
-  background: #2c2c2e;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+
+.photo__img.is-loaded {
+  opacity: 1;
 }
 
 .content {
   padding: 20px 20px 24px;
 }
 
+.content--no-photo {
+  padding: 28px 24px;
+}
+
+/* Метка секции / формата */
+.label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+
 .title {
-  margin: 0 0 10px;
+  margin-top: 8px;
   font-size: 28px;
-  line-height: 1.15;
+  line-height: 34px;
   font-weight: 700;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
 
 .body {
-  margin: 0;
+  margin-top: 12px;
   font-size: 17px;
-  line-height: 1.5;
+  line-height: 26px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.footer {
-  margin-top: auto;
-  text-align: center;
-  color: var(--muted);
+.meta {
+  margin-top: 20px;
   font-size: 13px;
-  letter-spacing: 0.04em;
+  line-height: 18px;
+  color: var(--dim);
 }
 
-.logo {
-  margin: 0;
-  font-size: 40px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
+/* ---------- Состояния: ошибка, 404 ---------- */
+.card--state {
+  padding: 40px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
 }
 
-.muted {
-  margin: 0;
-  color: var(--muted);
-  font-size: 17px;
+.icon-circle {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
 }
 
-.pill {
+.icon-circle--danger {
+  background: rgb(255 69 58 / 0.12);
+  border: 1px solid rgb(255 69 58 / 0.5);
+  color: var(--danger);
+}
+
+.icon-circle--neutral {
+  background: var(--elevated);
+  color: var(--icon-neutral);
+}
+
+.state__code {
+  margin-top: 20px;
+}
+
+.state__title {
+  margin-top: 20px;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.state__title--after-code {
+  margin-top: 6px;
+}
+
+.state__text {
   margin-top: 8px;
-  padding: 12px 22px;
+  max-width: 300px;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--dim);
+}
+
+/* ---------- Кнопки (SpotButton 52) ---------- */
+.btn {
+  margin-top: 28px;
+  width: 100%;
+  height: 52px;
+  border: 0;
   border-radius: 999px;
-  background: #fff;
-  color: #000;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font: inherit;
+  font-size: 15px;
   font-weight: 600;
   text-decoration: none;
-}
-
-button.pill {
-  border: 0;
-  font: inherit;
-  font-size: 17px;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.code {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+.btn--primary {
+  background: var(--white);
+  color: var(--bg);
+}
+
+.btn--secondary {
+  background: var(--elevated);
+  color: var(--text);
+}
+
+.btn:active {
+  opacity: 0.8;
+}
+
+.btn:focus-visible,
+.footer__link:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+
+/* ---------- Скелет (D1 · 4) ---------- */
+.sk {
+  background: var(--elevated);
+  animation: sk-pulse 1.2s ease-in-out infinite alternate;
+}
+
+.sk-photo {
+  aspect-ratio: 4 / 5;
+  max-height: 70svh;
+  width: 100%;
+}
+
+.sk-label {
+  width: 72px;
+  height: 12px;
+  border-radius: 6px;
+}
+
+.sk-title {
+  height: 24px;
+  border-radius: 8px;
+  max-width: 100%;
+}
+
+.sk-title-1 {
+  margin-top: 14px;
+  width: 260px;
+}
+
+.sk-title-2 {
+  margin-top: 10px;
+  width: 150px;
+}
+
+.sk-line {
+  margin-top: 12px;
+  width: 100%;
+  height: 14px;
+  border-radius: 7px;
+}
+
+.sk-line-1 {
+  margin-top: 20px;
+}
+
+.sk-line-3 {
+  width: 190px;
+  max-width: 100%;
+}
+
+@keyframes sk-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk {
+    animation: none;
+  }
+  .photo__img {
+    transition: none;
+  }
+}
+
+/* ---------- Главная (заглушка) ---------- */
+.home {
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.home__mark {
+  color: var(--text);
+  display: inline-flex;
+}
+
+.home__title {
+  margin-top: 16px;
+  font-size: 36px;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -1px;
+}
+
+.home .state__text {
+  margin-top: 12px;
 }
