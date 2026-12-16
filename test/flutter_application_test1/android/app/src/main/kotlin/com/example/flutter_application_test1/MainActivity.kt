@@ -246,6 +246,14 @@ class MainActivity : FlutterActivity(), NfcAdapter.ReaderCallback {
     private fun wifiMessages(uri: String, ssid: String, password: String): List<NdefMessage> {
         val wifi = NdefRecord.createMime("application/vnd.wfa.wsc", wifiPayload(ssid, password))
         val link = NdefRecord.createUri(uri)
+        // v2 (веб-страница Wi-Fi): без AAR — iPhone берёт первую URI-запись
+        // и открывает страницу, Android подключается по Wi-Fi-записи.
+        if (isWebLink(uri)) {
+            return listOf(
+                NdefMessage(arrayOf(wifi, link)),
+                NdefMessage(arrayOf(wifi)),
+            )
+        }
         val aar = NdefRecord.createApplicationRecord(packageName)
         return listOf(
             NdefMessage(arrayOf(wifi, link, aar)),

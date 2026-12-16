@@ -18,10 +18,10 @@ enum PageFormat {
       };
 
   /// Формат уже можно создать в приложении.
-  /// Wi-Fi — задача M2, онлайн-список — M3.
+  /// Онлайн-список — задача M3.
   bool get available => switch (this) {
         PageFormat.card => true,
-        PageFormat.wifi => false,
+        PageFormat.wifi => true,
         PageFormat.list => false,
       };
 }
