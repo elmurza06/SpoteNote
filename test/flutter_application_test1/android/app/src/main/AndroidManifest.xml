@@ -2,6 +2,8 @@
     <!-- NFC: чтение и запись меток SpotNote. required=false — приложение
          ставится и на телефоны без NFC (там работает симуляция). -->
     <uses-permission android:name="android.permission.NFC" />
+    <!-- v2: публикация открыток в Supabase (release-сборке нужен явно). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
 
     <application
@@ -56,6 +58,12 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- v2: открыть ссылку открытки в браузере -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="https"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

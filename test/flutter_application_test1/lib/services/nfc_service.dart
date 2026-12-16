@@ -91,6 +91,8 @@ class NfcService {
   }
 
   /// Ждёт, пока пользователь приложит метку, и записывает на неё [uri].
+  /// Для `https://…` (открытка v2) пишется только ссылка, без записи
+  /// приложения — тогда любой телефон открывает её в браузере.
   /// Возвращает ID метки (hex), например `04A1B2C3D4E5F6`.
   Future<String> writeLink(String uri) async =>
       (await _write('startWrite', {'uri': uri})).tagId;
@@ -125,6 +127,14 @@ class NfcService {
     if (!_isAndroid) return;
     try {
       await _channel.invokeMethod<void>('cancelWrite');
+    } catch (_) {}
+  }
+
+  /// Открывает веб-ссылку (метка-открытка) в браузере.
+  Future<void> openUrl(String url) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('openUrl', {'url': url});
     } catch (_) {}
   }
 

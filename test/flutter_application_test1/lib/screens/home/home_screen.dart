@@ -8,7 +8,11 @@ import '../../models/item_model.dart';
 import '../../providers/app_state.dart';
 import '../../services/nfc_service.dart';
 import '../../widgets/app_widgets.dart';
+import '../../models/page_format.dart';
+import '../card/new_card_screen.dart';
 import '../list_detail/list_screen.dart';
+import '../pages/format_picker_sheet.dart';
+import '../wifi/new_wifi_screen.dart';
 
 /// Алиас для совместимости с main.dart
 typedef HomePage = HomeScreen;
@@ -86,6 +90,22 @@ class _HomeScreenState extends State<HomeScreen> {
       context,
       tr('Список «${result.name}» создан', 'List “${result.name}” created'),
       kind: SpotSnackKind.success,
+    );
+  }
+
+  /// v2: выбрать формат страницы → свой редактор → общий поток
+  /// «Опубликовать → метка / QR» (см. PublishedPageView).
+  Future<void> _createPage() async {
+    final format = await showFormatPicker(context);
+    if (format == null || !mounted) return;
+    final Widget editor = switch (format) {
+      PageFormat.card => const NewCardScreen(),
+      PageFormat.wifi => const NewWifiScreen(),
+      // M3: свой редактор. Пока недоступен в шторке выбора.
+      PageFormat.list => const NewCardScreen(),
+    };
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => editor),
     );
   }
 
@@ -169,6 +189,13 @@ class _HomeScreenState extends State<HomeScreen> {
           icon: Icons.add_box_rounded,
         ),
         SpotMenuItem(
+          value: 'page',
+          label: tr('Новая страница', 'New page'),
+          subtitle: tr('Открытка, Wi-Fi, список — по метке или QR',
+              'Card, Wi-Fi, list — via tag or QR'),
+          icon: Icons.card_giftcard_rounded,
+        ),
+        SpotMenuItem(
           value: 'import',
           label: tr('Импорт по коду', 'Import by code'),
           subtitle: tr('Список от другого человека', 'A list from someone else'),
@@ -191,6 +218,8 @@ class _HomeScreenState extends State<HomeScreen> {
     switch (action) {
       case 'new':
         await _createList();
+      case 'page':
+        await _createPage();
       case 'import':
         await _importByCode();
       case 'nfc':
@@ -265,6 +294,13 @@ class _HomeScreenState extends State<HomeScreen> {
   void _handleNfcTap(String? raw) {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
+
+    // v2: на метке веб-ссылка (открытка) — открываем её в браузере.
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+      NfcService.instance.openUrl(trimmed);
+      return;
+    }
 
     if (raw == null || ItemList.idFromLink(raw) == null) {
       showSpotSnackOn(

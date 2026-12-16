@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# v2: ключи Supabase и адрес сайта для --dart-define-from-file (не коммитить)
+env.json
+*.env.json
