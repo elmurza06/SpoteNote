@@ -1,24 +1,20 @@
 "use client";
 
 import { useEffect } from "react";
+import { Footer } from "@/components/Footer";
+import { ErrorCard } from "@/components/StateCard";
 
-// Показывается, если открытку не удалось загрузить (база недоступна, неверные ключи и т.п.).
-// Подробности ошибки пишутся в лог сервера (Vercel → Logs), гостю — только понятный текст.
+// D1 · 5 Ошибка: get_page упал (база/сеть), а не «0 строк». Подробности — только в лог.
+// Ошибка не кешируется (ISR хранит только успешный рендер), «Обновить» снова идёт в базу.
 export default function CardError({ error }: { error: Error & { digest?: string } }) {
   useEffect(() => {
-    console.error(error);
+    console.error("SpotNote: не удалось загрузить страницу", error.digest ?? "", error);
   }, [error]);
 
   return (
-    <main className="wrap center">
-      <h1 className="logo">Не получилось</h1>
-      <p className="muted">
-        Открытку сейчас не удалось загрузить. Попробуй обновить страницу через минуту.
-      </p>
-      <button className="pill" type="button" onClick={() => window.location.reload()}>
-        Обновить
-      </button>
-      {error.digest && <p className="code">Код ошибки: {error.digest}</p>}
+    <main className="wrap">
+      <ErrorCard />
+      <Footer />
     </main>
   );
 }

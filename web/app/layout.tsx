@@ -9,13 +9,20 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#000000",
+  themeColor: "#0E0E10",
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ru">
-      <body>{children}</body>
+      <body>
+        {/* Без JS фото показывается сразу (иначе осталось бы прозрачным до гидрации). */}
+        <noscript>
+          <style>{".photo__img{opacity:1}"}</style>
+        </noscript>
+        {children}
+      </body>
     </html>
   );
 }
