@@ -8,8 +8,10 @@ import '../../models/item_model.dart';
 import '../../providers/app_state.dart';
 import '../../services/nfc_service.dart';
 import '../../widgets/app_widgets.dart';
+import '../../models/page_format.dart';
 import '../card/new_card_screen.dart';
 import '../list_detail/list_screen.dart';
+import '../pages/format_picker_sheet.dart';
 
 /// Алиас для совместимости с main.dart
 typedef HomePage = HomeScreen;
@@ -87,6 +89,21 @@ class _HomeScreenState extends State<HomeScreen> {
       context,
       tr('Список «${result.name}» создан', 'List “${result.name}” created'),
       kind: SpotSnackKind.success,
+    );
+  }
+
+  /// v2: выбрать формат страницы → свой редактор → общий поток
+  /// «Опубликовать → метка / QR» (см. PublishedPageView).
+  Future<void> _createPage() async {
+    final format = await showFormatPicker(context);
+    if (format == null || !mounted) return;
+    final Widget editor = switch (format) {
+      PageFormat.card => const NewCardScreen(),
+      // M2 / M3: свои редакторы. Пока недоступны в шторке выбора.
+      PageFormat.wifi || PageFormat.list => const NewCardScreen(),
+    };
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => editor),
     );
   }
 
@@ -170,9 +187,10 @@ class _HomeScreenState extends State<HomeScreen> {
           icon: Icons.add_box_rounded,
         ),
         SpotMenuItem(
-          value: 'card',
-          label: tr('Новая открытка', 'New card'),
-          subtitle: tr('Страница по ссылке: метка или QR', 'Web page via tag or QR'),
+          value: 'page',
+          label: tr('Новая страница', 'New page'),
+          subtitle: tr('Открытка, Wi-Fi, список — по метке или QR',
+              'Card, Wi-Fi, list — via tag or QR'),
           icon: Icons.card_giftcard_rounded,
         ),
         SpotMenuItem(
@@ -198,10 +216,8 @@ class _HomeScreenState extends State<HomeScreen> {
     switch (action) {
       case 'new':
         await _createList();
-      case 'card':
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const NewCardScreen()),
-        );
+      case 'page':
+        await _createPage();
       case 'import':
         await _importByCode();
       case 'nfc':

@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/config/env.dart';
 import '../../core/constants/app_colors.dart';
 import '../../services/pages_service.dart';
 import '../../widgets/app_widgets.dart';
+import '../pages/published_page_view.dart';
 
 /// v2: «Новая открытка» — заголовок, текст, фото из галереи.
 /// Публикация: фото → бакет `media`, строка → таблица `pages` (format='card'),
@@ -29,7 +29,7 @@ class _NewCardScreenState extends State<NewCardScreen> {
   File? _image;
   bool _publishing = false;
   String? _error;
-  PublishedCard? _published;
+  PublishedPage? _published;
 
   @override
   void initState() {
@@ -88,38 +88,6 @@ class _NewCardScreenState extends State<NewCardScreen> {
     } finally {
       if (mounted) setState(() => _publishing = false);
     }
-  }
-
-  Future<void> _writeTag() async {
-    final card = _published;
-    if (card == null) return;
-    final label = await showNfcWriteSheet(context, address: card.url);
-    if (label == null || !mounted) return;
-    showSpotSnack(
-      context,
-      tr('Метка записана — приложите любой телефон',
-          'Tag written — tap it with any phone'),
-      kind: SpotSnackKind.success,
-      icon: Icons.nfc_rounded,
-    );
-  }
-
-  Future<void> _showQr() async {
-    final card = _published;
-    if (card == null) return;
-    await showSpotSheet<void>(
-      context,
-      builder: (_) => _QrSheet(url: card.url),
-    );
-  }
-
-  Future<void> _copyLink() async {
-    final card = _published;
-    if (card == null) return;
-    await Clipboard.setData(ClipboardData(text: card.url));
-    if (!mounted) return;
-    showSpotSnack(context, tr('Ссылка скопирована', 'Link copied'),
-        kind: SpotSnackKind.success);
   }
 
   void _startOver() {
@@ -221,67 +189,13 @@ class _NewCardScreenState extends State<NewCardScreen> {
         ],
       ];
 
-  List<Widget> _result(PublishedCard card) => [
-        if (_image != null)
-          ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: Image.file(_image!, height: 220, fit: BoxFit.cover),
-          ),
-        if (_image != null) const SizedBox(height: 16),
-        Text(
-          _titleCtrl.text.trim(),
-          style: const TextStyle(
-              fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.kText),
-        ),
-        const SizedBox(height: 20),
-        SectionLabel(tr('Ссылка на страницу', 'Page link')),
-        const SizedBox(height: 8),
-        InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: _copyLink,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: AppColors.kCard,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.kBorder),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    card.url,
-                    style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 14,
-                        color: AppColors.kText),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                const Icon(Icons.copy_rounded,
-                    size: 18, color: AppColors.kDim),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 28),
-        SpotButton(
-          label: tr('Записать на метку', 'Write to tag'),
-          icon: Icons.nfc_rounded,
-          kind: SpotButtonKind.primary,
-          onPressed: _writeTag,
-        ),
-        const SizedBox(height: 12),
-        SpotButton(
-          label: tr('Показать QR', 'Show QR'),
-          icon: Icons.qr_code_2_rounded,
-          onPressed: _showQr,
-        ),
-        const SizedBox(height: 12),
-        SpotButton(
-          label: tr('Новая открытка', 'New card'),
-          icon: Icons.add_rounded,
-          onPressed: _startOver,
+  List<Widget> _result(PublishedPage page) => [
+        PublishedPageView(
+          page: page,
+          title: _titleCtrl.text.trim(),
+          image: _image,
+          onNew: _startOver,
+          newLabel: tr('Новая открытка', 'New card'),
         ),
       ];
 }
@@ -389,55 +303,6 @@ class _ErrorBox extends StatelessWidget {
             child: Text(text,
                 style: const TextStyle(fontSize: 14, color: AppColors.kText)),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _QrSheet extends StatelessWidget {
-  const _QrSheet({required this.url});
-  final String url;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SheetHeader(
-            title: tr('QR-код открытки', 'Card QR code'),
-            cancelLabel: tr('Закрыть', 'Close'),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAFAF7),
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: QrImageView(
-              data: url,
-              version: QrVersions.auto,
-              size: 260,
-              backgroundColor: const Color(0xFFFAFAF7),
-              errorCorrectionLevel: QrErrorCorrectLevel.M,
-              semanticsLabel: url,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            tr('Наведите камеру любого телефона — откроется открытка',
-                'Point any phone camera here to open the card'),
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 15, color: AppColors.kDim),
-          ),
-          const SizedBox(height: 8),
-          SelectableText(url,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                  fontFamily: 'monospace', fontSize: 13, color: AppColors.kText)),
         ],
       ),
     );

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import '../core/config/env.dart';
+import '../models/page_format.dart';
 
 /// Ошибка публикации открытки. [status] — HTTP-код (0 — нет сети/таймаут).
 class PagesException implements Exception {
@@ -14,13 +15,15 @@ class PagesException implements Exception {
   String toString() => 'PagesException($status): $message';
 }
 
-/// Опубликованная открытка.
-class PublishedCard {
-  const PublishedCard({
+/// Опубликованная страница (любого формата).
+class PublishedPage {
+  const PublishedPage({
+    required this.format,
     required this.slug,
     required this.url,
-    required this.imageUrl,
+    this.imageUrl,
   });
+  final PageFormat format;
   final String slug;
 
   /// `WEB_BASE_URL/p/<slug>` — эта ссылка пишется на метку и в QR.
@@ -28,11 +31,15 @@ class PublishedCard {
   final String? imageUrl;
 }
 
+/// Старое имя (экран открытки до M1).
+typedef PublishedCard = PublishedPage;
+
 /// Публикация страниц v2 в Supabase через REST (без SDK).
 ///
 /// 1. Фото → Storage, бакет `media`: `POST /storage/v1/object/media/<path>`
 /// 2. Строка → таблица `pages`: `POST /rest/v1/pages`
-///    поля: slug, format='card', title, body, image_url
+///    поля: slug, format, title, body, image_url, data (jsonb), allow_guest_edit
+///    (контракт: design/data-contract.md в vault)
 ///
 /// Работает с anon-ключом: политики RLS для anon (insert в `pages`,
 /// upload в `media`, публичное чтение) задаются в `supabase/schema.sql`.
@@ -60,40 +67,60 @@ class PagesService {
       };
 
   /// Публикует открытку: загружает фото (если есть) и создаёт строку в `pages`.
-  Future<PublishedCard> publishCard({
+  Future<PublishedPage> publishCard({
     required String title,
     required String body,
     File? image,
+  }) =>
+      publishPage(
+          format: PageFormat.card, title: title, body: body, image: image);
+
+  /// Общий поток «Опубликовать» для всех форматов:
+  /// фото (если есть) → `media`, строка → `pages`, ссылка `WEB_BASE_URL/p/<slug>`.
+  /// [data] — поля формата (Wi-Fi: ssid, password, security, hidden).
+  /// `data` и `allow_guest_edit` отправляются, только если заданы, —
+  /// так открытка работает и на старой схеме без этих колонок.
+  Future<PublishedPage> publishPage({
+    required PageFormat format,
+    required String title,
+    String body = '',
+    File? image,
+    Map<String, Object?> data = const {},
+    bool allowGuestEdit = false,
   }) async {
     if (!Env.isConfigured) {
       throw PagesException(0, 'Не заданы ключи: ${Env.missing.join(', ')}');
     }
 
+    // Фото загружаем один раз, даже если slug придётся подобрать заново.
+    String? imageUrl;
+    if (image != null) {
+      imageUrl = await _uploadImage(image, newSlug());
+    }
+
     // slug уникальный в таблице: при редком совпадении (409) пробуем другой.
     for (var attempt = 0; attempt < 3; attempt++) {
       final slug = newSlug();
-      String? imageUrl;
-      if (image != null) {
-        imageUrl = await _uploadImage(image, slug);
-      }
       final status = await _insertPage({
         'slug': slug,
-        'format': 'card',
+        'format': format.db,
         'title': title,
-        'body': body,
-        'image_url': imageUrl,
+        if (body.isNotEmpty) 'body': body,
+        if (imageUrl != null) 'image_url': imageUrl,
+        if (data.isNotEmpty) 'data': data,
+        if (allowGuestEdit) 'allow_guest_edit': true,
       });
-      if (status == 409 && attempt < 2) continue;
-      return PublishedCard(
-          slug: slug, url: Env.pageUrl(slug), imageUrl: imageUrl);
+      if (status == 409) continue;
+      return PublishedPage(
+          format: format, slug: slug, url: Env.pageUrl(slug), imageUrl: imageUrl);
     }
     throw PagesException(409, 'Не удалось подобрать свободный slug');
   }
 
   /// Загружает фото в бакет `media`, возвращает публичную ссылку.
-  Future<String> _uploadImage(File file, String slug) async {
+  Future<String> _uploadImage(File file, String name) async {
     final ext = _extension(file.path);
-    final path = 'cards/$slug-${DateTime.now().millisecondsSinceEpoch}.$ext';
+    final path = 'cards/$name-${DateTime.now().millisecondsSinceEpoch}.$ext';
     final uri = Uri.parse('${Env.supabase}/storage/v1/object/$bucket/$path');
     final bytes = await file.readAsBytes();
 
