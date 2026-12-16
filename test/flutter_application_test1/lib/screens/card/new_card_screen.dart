@@ -28,6 +28,10 @@ class _NewCardScreenState extends State<NewCardScreen> {
 
   File? _image;
   bool _publishing = false;
+
+  /// Галерея уже открыта: второе нажатие игнорируем
+  /// (иначе image_picker падает с «Image picker is already active»).
+  bool _picking = false;
   String? _error;
   PublishedPage? _published;
 
@@ -48,6 +52,8 @@ class _NewCardScreenState extends State<NewCardScreen> {
       Env.isConfigured && !_publishing && _titleCtrl.text.trim().isNotEmpty;
 
   Future<void> _pickImage() async {
+    if (_picking) return;
+    setState(() => _picking = true);
     try {
       final picked = await _picker.pickImage(
         source: ImageSource.gallery,
@@ -58,10 +64,13 @@ class _NewCardScreenState extends State<NewCardScreen> {
       if (picked == null || !mounted) return;
       setState(() => _image = File(picked.path));
     } on PlatformException catch (e) {
-      if (!mounted) return;
+      // Двойное нажатие, которое всё же успело дойти до плагина, — не ошибка.
+      if (!mounted || e.code == 'already_active') return;
       showSpotSnack(context, tr('Не удалось открыть галерею: ${e.message}',
           'Could not open gallery: ${e.message}'),
           kind: SpotSnackKind.error);
+    } finally {
+      if (mounted) setState(() => _picking = false);
     }
   }
 
@@ -163,7 +172,7 @@ class _NewCardScreenState extends State<NewCardScreen> {
         const SizedBox(height: 8),
         _PhotoPicker(
           image: _image,
-          onPick: _publishing ? null : _pickImage,
+          onPick: _publishing || _picking ? null : _pickImage,
           onRemove: _publishing ? null : () => setState(() => _image = null),
         ),
         if (_error != null) ...[
