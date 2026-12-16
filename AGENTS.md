@@ -1,55 +1,48 @@
 # SpotNote — контекст для всех ИИ-агентов
 
-Этот файл читает любой агент (Claude, Gemini, ChatGPT, Codex, Cursor) перед работой.
-Здесь только главное. Подробности лежат в `docs/` (ссылки ниже).
+Этот файл читает любой агент (Claude, Gemini, Codex, Cursor, Antigravity) перед работой. Здесь только главное.
 
-## Что это за проект
-SpotNote — мобильное приложение на Flutter для Android. Пользователь создаёт списки
-(To-Do, обычный список, Wi-Fi, «поделиться»). У каждого списка есть свой адрес вида
-`spot://...`. На NFC-метку записывается **только адрес**, а сам список хранится
-в телефоне. Если приложить телефон к метке, откроется нужный список.
+## Что это (v2)
+**Приложение — пульт, веб — витрина, NFC-метка — дверь.**
+Автор в приложении (Flutter, Android) создаёт страницу — сейчас формат «открытка»: фото + заголовок + текст.
+Страница сохраняется в Supabase, на NFC-метку (и в QR) пишется ссылка `https://<домен>/p/<slug>`.
+Гость прикладывает **любой** телефон (iPhone тоже, без приложения) — в браузере открывается страница.
 
-Целевой пользователь: студенты технических специальностей 18–25 лет в Бишкеке,
-которые забывают рутинные дела. Это учебный проект: мидтерм, Demo Day,
-оценка по 7 критериям на 100 баллов.
+Стек: Supabase (Postgres + Storage, позже Auth) · Next.js на Vercel · Flutter 3.47.5 / Dart 3.13.4.
+v1 (списки, хранящиеся на телефоне, ссылка `spotnote://list/<id>` на метке) — код в `test/flutter_application_test1/`.
 
-## Где что лежит
-Корень git-репозитория — эта папка (`mopil app/`). Сам Flutter-проект лежит
-в `test/flutter_application_test1/` (все пути ниже указаны от него).
+## Структура репо
+| Папка | Что | Ветка |
+|---|---|---|
+| `web/` | публичная витрина: Next.js (App Router, TS), `/p/[slug]` | `agent/claude/web` |
+| `supabase/` | `schema.sql`: таблица `pages`, RLS, бакет `media` | `agent/claude/web` |
+| `test/flutter_application_test1/` | мобильное приложение (Flutter, Android) | `agent/claude/app` |
+| `AGENTS.md`, `CLAUDE.md` | правила для агентов | — |
 
-| Что | Где |
-|---|---|
-| Код | `lib/` (`core/`, `models/`, `providers/`, `screens/`, `widgets/`, `services/`) |
-| Идея и функции | `docs/ARCHITECTURE.md` |
-| **Мастер-план, этапы, роли агентов, дизайн-система** | `docs/spotnote_master_plan.md` |
-| Задания с Moodle | `docs/moodle/` |
-| Идеи на потом | `docs/ideas.md` |
-| Целевая аудитория | `docs/user target/` |
-| Отчёты агентов | `docs/progress/` |
-| Снимок всего кода для веб-чатов | `docs/promts/project_context.md`, `ALL_DOCS_CONTEXT.md` (могут быть устаревшими: настоящий код лежит в `lib/`) |
+Позже (не сейчас): монорепо `app/` `web/` `supabase/` — переносить приложение в `app/` только по отдельной задаче.
 
-## Технические правила
-- Версия: **Flutter 3.47.5 (stable), Dart 3.13.4**. Пиши код под неё: например, `CupertinoPageTransitionsBuilder` здесь недоступен.
-- Состояние: один `AppState extends ChangeNotifier` + `ListenableBuilder`. Без Riverpod/Bloc, пока об этом не договорились.
-- Сохранение: каждый список хранится отдельным файлом `<папка приложения>/SpotNote/lists/<id>.json` (`lib/services/storage_service.dart`). `shared_preferences` используется только для настроек.
-- NFC: на метку пишется только ссылка `spotnote://list/<id>` + Android Application Record. Чтение и запись метки сделаны на Kotlin в `MainActivity.kt` (platform channel `spotnote/nfc`), Dart-обёртка лежит в `lib/services/nfc_service.dart`. Пакеты nfc_manager не используем.
-- Проверка без NFC (эмулятор): `adb shell am start -a android.intent.action.VIEW -d spotnote://list/a101`.
-- UI: дизайн-система «Young honey» (макеты в Paper, файл «Young honey»). Монохромный тёмный интерфейс в стиле iOS: крупный заголовок экрана, круглые кнопки в шапке (`CircleButton`), карточки с радиусом 22 (`SpotCard`), иконки в кругах (`IconCircle`), белые кнопки-пилюли для главного действия, шторки с шапкой «Отмена · Заголовок · Готово» (`SheetHeader`), меню по долгому нажатию (`showSpotMenu`), поиск-пилюля внизу. Цвет используется только по смыслу: зелёный для NFC и успеха, красный для удаления. Цвета берутся только из `AppColors`, готовые виджеты лежат в `lib/widgets/app_widgets.dart`, свои не изобретать. Палитра в мастер-плане (раздел 3) устарела.
-- Перед сдачей работы выполнить `flutter analyze` без ошибок.
-- Не переписывать файлы, которые относятся к зоне ответственности другого агента (см. мастер-план, раздел 2).
-- Пустые файлы-заглушки (`login_screen.dart`, `api_service.dart` и т.п.) — это места под будущий код, не удаляй их без спроса.
+## Правила
+1. **Каждый агент работает в своей ветке и своей папке.** Чужие папки не трогать: веб-агент не правит `test/`, агент приложения не правит `web/` и `supabase/`.
+2. Ветки: `agent/<агент>/<трек>` от `master`. В `master` — только через PR, сливает человек.
+3. **Секреты не коммитить**: `.env`, `.env.local`, ключи, `service_role`, пароль БД, keystore. В репо — только `.env.example` с заглушками. `anon` ключ Supabase публичный, но в git его тоже не кладём.
+4. Перед PR сборка должна проходить: `web/` — `npm run build`; приложение — `flutter analyze` без ошибок.
+5. Схему базы меняем только в `supabase/schema.sql` (файл можно запускать повторно), не руками в Supabase без записи в файл.
+6. Демо пока **без входа**: вставка в `pages` и загрузка в `media` разрешены анониму. Места под вход помечены `TODO(auth)`.
+7. Важные решения — в `test/flutter_application_test1/docs/progress/decisions.md` (что решили и почему).
 
-## Как работаем
-1. Работа идёт этапами (Stage-Gate): к следующему этапу переходим только после проверки предыдущего.
-2. В конце каждой задачи агент пишет отчёт по шаблону ниже и сохраняет его в
-   `docs/progress/` (имя файла: `REPORT_<номер>_<агент>.md`).
-3. Важные решения записываются в `docs/progress/decisions.md` (что решили и почему).
+## Приложение (Flutter) — технические правила
+- Состояние: один `AppState extends ChangeNotifier` + `ListenableBuilder`, без Riverpod/Bloc.
+- NFC: Kotlin в `MainActivity.kt` (platform channel `spotnote/nfc`), обёртка `lib/services/nfc_service.dart`. Пакеты nfc_manager не используем.
+- UI: дизайн-система «Young honey» — монохромный тёмный стиль iOS, карточки радиус 22, цвета только из `AppColors`, готовые виджеты в `lib/widgets/app_widgets.dart`. Подробнее: `test/flutter_application_test1/docs/spotnote_master_plan.md` (раздел 3; палитра там устарела).
+- Пустые файлы-заглушки (`login_screen.dart`, `api_service.dart` и т.п.) не удалять.
+- Отчёт о задаче: `test/flutter_application_test1/docs/progress/REPORT_<номер>_<агент>.md`.
 
-```
-### REPORT: [Агент] — [Этап №, задача]
-- Статус: Выполнено / Есть ошибки
-- Изменённые файлы:
-- Что сделано:
-- Проверка: (результат flutter analyze / эмулятор)
-- Вопросы:
-```
+## Документы (Obsidian vault владельца, папка `02-projects/mobile-app/`)
+- `STATUS.md` — где мы сейчас, план до демо
+- `sprint-demo.md` — текущий спринт: минимальное демо «открытка»
+- `architecture-v2.md` — архитектура и принятые решения
+- `concept-v2.md` — концепт v2
+- `tasks.md` — задачи, исполнители, ветки, статусы
+На сервере homelab vault лежит в `~/vault`. В репо документы v1: `test/flutter_application_test1/docs/`.
+
+Отвечать владельцу — на русском.
