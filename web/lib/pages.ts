@@ -1,5 +1,7 @@
 import { cache } from "react";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { supabaseConfig } from "./config";
+import { ITEM_COLUMNS, type ListItem } from "./list";
 
 /** Строка pages, как её отдаёт get_page(slug). Контракт: vault → design/data-contract.md */
 export type Page = {
@@ -18,29 +20,10 @@ export const SLUG_RE = /^[a-z0-9]{8}$/;
 
 let client: SupabaseClient | null = null;
 
-/**
- * Только https://<ref>.supabase.co, без пути. supabase-js сам дописывает /rest/v1,
- * поэтому скопированный «RESTful endpoint» (…/rest/v1/) или адрес со слэшем в конце
- * давали двойной путь и ответ «Invalid path specified in request URL».
- */
-function projectOrigin(raw: string): string {
-  try {
-    return new URL(raw).origin;
-  } catch {
-    throw new Error("NEXT_PUBLIC_SUPABASE_URL — не URL (нужно https://<project-ref>.supabase.co)");
-  }
-}
-
 function supabase(): SupabaseClient {
   if (client) return client;
-  const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-  if (!rawUrl || !key) {
-    throw new Error(
-      "NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY не заданы (см. web/.env.example)",
-    );
-  }
-  client = createClient(projectOrigin(rawUrl), key, {
+  const { url, key } = supabaseConfig();
+  client = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   return client;
@@ -75,6 +58,18 @@ export const getPage = cache(async (slug: string): Promise<Page | null> => {
   if (error) throw new Error(`Supabase pages: ${error.code ?? ""} ${error.message}`);
   return data ? { ...data, id: null, data: {}, allow_guest_edit: false } : null;
 });
+
+/** Пункты списка, новые сверху. Ошибка → throw (error.tsx). */
+export async function getListItems(pageId: string): Promise<ListItem[]> {
+  const { data, error } = await supabase()
+    .from("list_items")
+    .select(ITEM_COLUMNS)
+    .eq("page_id", pageId)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) throw new Error(`Supabase list_items: ${error.code ?? ""} ${error.message}`);
+  return data ?? [];
+}
 
 /** Показываем только https-картинки. */
 export function safeImageUrl(url: string | null): string | null {
